@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include <QObject>
+#include <QSqlDatabase>
+#include <QVariantList>
+
+class LocalStore final : public QObject
+{
+    Q_OBJECT
+public:
+    explicit LocalStore(QObject *parent = nullptr);
+    ~LocalStore() override;
+    bool open(const QString &path);
+    Q_INVOKABLE QVariantList messages(int thread);
+    Q_INVOKABLE QString draft(int thread);
+    Q_INVOKABLE bool saveDraft(int thread, const QString &body);
+    Q_INVOKABLE QVariantMap send(int thread, const QString &body);
+    Q_INVOKABLE QString formatStamp(qint64 milliseconds) const;
+    Q_INVOKABLE bool ready() const { return usable; }
+
+private:
+    QSqlDatabase db;
+    bool usable = false;
+};

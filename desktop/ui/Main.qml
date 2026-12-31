@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Nivalis – local interface preview. Only map tiles are requested online.
+// Synthetic markers and local SQLite history, no location sensor or XMPP access.
+import QtQuick
+import QtLocation
+import QtPositioning
+
+Window {
+    id: win
+    required property var store
+    required property var people
+    property bool testMode: false
+    property bool writeError: false
+    visible: true
+    width: Math.min(960, Screen.desktopAvailableWidth - 60)
+    height: Math.min(786, Screen.desktopAvailableHeight - 80)
+    minimumWidth: 510
+    minimumHeight: 470
+    title: "Nivalis  ·  0.0.1-dev  ·  Demo locale"
+    color: "#0f192a"
+    readonly property var origin: QtPositioning.coordinate(45.4654, 9.1885)
+    readonly property var names: ["Famiglia", people[1], people[2], people[3]]
+    readonly property var colors: ["#71d9ff", "#d9a7ff", "#ffcb78", "#6ae4b7"]
+    readonly property var inks: ["#1265c1", "#8436bc", "#b65806", "#08735b"]
+    property int chat: 0
+    property real portion: 0.51
+    readonly property int usable: height - 202
+    readonly property var threads: [family,directOne,directTwo,directThree]
+    function loadHistory() {
+        for (let i = 0; i < threads.length; ++i) {
+            const saved = store.messages(i)
+            for (const record of saved)
+                appendLocal(i, record)
+        }
+        input.text = store.draft(chat)
+        input.forceActiveFocus()
+        Qt.callLater(win.last)
+    }
+    function appendLocal(i, record) {
+        threads[i].append({sender: 0, body: record.body, stamp: store.formatStamp(record.time)})
+    }
+    function flushDraft() {
+        writeError = !store.saveDraft(chat, input.text)
+        return !writeError
+    }
+    Component.onCompleted: loadHistory()
+    onClosing: event => { event.accepted = flushDraft() || input.text.length === 0 }
+
+    readonly property bool compact: width < 670
+    function last() { history.positionViewAtEnd() }
+    function openChat(i) {
+        if (i < 0 || i >= threads.length) return
+        if (!flushDraft()) return
+        chat = i
+        input.text = store.draft(i)
+        input.cursorPosition = input.text.length
+        input.forceActiveFocus()
+        Qt.callLater(win.last)
+    }
+    function send() {
+        const message = input.text.trim()
+        if (!message) return
+        const result = store.send(chat, message)
+        writeError = !result.body
+        if (writeError) return
+        appendLocal(chat, result)
+        input.clear()
+        input.forceActiveFocus()
+        Qt.callLater(win.last)
+    }
+    function resetMap() {
+        map.center = origin
+        map.zoomLevel = map.height < 246 ? 13 : 14
+    }
+    ListModel {
+        id: family
+        ListElement { sender: 1; body: "Ci troviamo al parco?"; stamp: "16:20" }
+        ListElement { sender: 3; body: "Sto uscendo, vi raggiungo."; stamp: "16:21" }
+        ListElement { sender: 0; body: "Va bene, a tra poco!"; stamp: "16:22" }
+    }
+    ListModel {
+        id: directOne
+        ListElement { sender: 1; body: "Passi a prendere il pane?"; stamp: "16:12" }
+        ListElement { sender: 0; body: "Certo!"; stamp: "16:14" }
+    }
+    ListModel {
+        id: directTwo
+        ListElement { sender: 2; body: "Porti il pallone?"; stamp: "16:17" }
+    }
+    ListModel {
+        id: directThree
+        ListElement { sender: 3; body: "Sabato vado in centro."; stamp: "15:45" }
+        ListElement { sender: 0; body: "A che ora parti?"; stamp: "15:51" }
+    }
+
+    component Action: Rectangle {
+        id: act
+        required property string label
+        property bool highlight: false
+        signal run()
+        activeFocusOnTab: true
+        height: 36
+        width: Math.max(36, caption.implicitWidth + 22)
+        radius: 9
+        color: !enabled ? "#21344d" : mouse.pressed ? "#37658b" :
+               highlight ? (mouse.containsMouse ? "#a3e6ff" : "#71d9ff") :
+               mouse.containsMouse ? "#304c69" : "#20354d"
+        border.color: activeFocus ? "white" : "transparent"
+        Text {
+            id: caption
+            anchors.centerIn: parent
+            text: act.label
+            font.pixelSize: text.length === 1 ? 21 : 14
+            font.weight: Font.DemiBold
+            color: !act.enabled ? "#8ea6be" : act.highlight ? "#0e263d" : "#e4f3ff"
+        }
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: run()
+        Keys.onSpacePressed: run()
+        Keys.onReturnPressed: run()
+        MouseArea {
+            id: mouse
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            hoverEnabled: true
+            onClicked: act.run()
+        }
+    }
+    Rectangle {
+        id: header
+        color: "#142238"
+        width: parent.width; height: 60
+        Image {
+            x: 15; y: 9; width: 42; height: 42
+            fillMode: Image.PreserveAspectFit
+            mipmap: true
+            source: "qrc:/assets/nivalis.png"
+        }
+        Text {
+            x: 67; anchors.verticalCenter: parent.verticalCenter
+            text: "Nivalis"; font.pixelSize: 24; font.bold: true; color: "#f7fbff"
+        }
+        Row {
+            anchors.right: tools.left; anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 7
+            Rectangle { width: 8; height: 8; radius: 4; color: "#f1be74"; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: win.compact ? "Demo" : "Demo locale"; font.pixelSize: 14; color: "#dce9f7" }
+        }
+        Row {
+            id: tools
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            Action { label: "−"; onRun: map.zoomLevel = Math.max(2, Math.round(map.zoomLevel)-1) }
+            Action { label: "+"; onRun: map.zoomLevel = Math.min(19, Math.round(map.zoomLevel)+1) }
+            Action { label: "Ricentra"; onRun: win.resetMap() }
+        }
+    }
+    component Marker: MapQuickItem {
+        id: pin
+        required property int person
+        readonly property string nickname: win.people[person]
+        readonly property bool chosen: person > 0 && win.chat === person
+        z: chosen ? 2 : 1
+        anchorPoint.x: 40
+        anchorPoint.y: 21
+        sourceItem: Item {
+            width: 80; height: 68
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 42; height: 42; radius: 21
+                color: win.inks[pin.person]
+                border.color: pin.chosen ? "#80edff" : "#ffffff"
+                border.width: pin.chosen ? 5 : 3
+                Text { text: pin.nickname[0]; anchors.centerIn: parent; color: "white"; font.pixelSize: 19; font.bold: true }
+            }
+            Rectangle {
+                y: 43; anchors.horizontalCenter: parent.horizontalCenter
+                radius: 6; height: 23; width: who.implicitWidth + 14
+                color: pin.chosen ? "#88e8ff" : "#f0112034"
+                Text {
+                    id: who; anchors.centerIn: parent
+                    text: pin.nickname; textFormat: Text.PlainText; width: Math.min(implicitWidth, 74); elide: Text.ElideRight
+                    font.pixelSize: 13; font.weight: Font.DemiBold
+                    color: pin.chosen ? "#102136" : "#ffffff"
+                }
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: win.openChat(pin.person) }
+        }
+    }
+    Map {
+        id: map
+        objectName: "map"
+        x: 0; y: header.height; width: parent.width
+        height: Math.max(156, Math.min(win.usable-108, Math.round(win.usable*win.portion)))
+        clip: true
+        color: "#e5ecf2"
+        copyrightsVisible: false
+        plugin: Plugin {
+            name: win.testMode ? "itemsoverlay" : "osm"
+            PluginParameter { name: "osm.useragent"; value: "Nivalis/0.0.1-dev (+https://github.com/KlodCripta/nivalis)" }
+            PluginParameter { name: "osm.mapping.providersrepository.disabled"; value: true }
+            PluginParameter { name: "osm.mapping.prefetching_style"; value: "NoPrefetching" }
+            PluginParameter { name: "osm.mapping.custom.host"; value: "https://tile.openstreetmap.org/" }
+            PluginParameter { name: "osm.mapping.custom.datacopyright"; value: "© OpenStreetMap contributors" }
+        }
+        function chooseMap() {
+            if (win.testMode || supportedMapTypes.length === 0) return
+            const tileMap = supportedMapTypes[supportedMapTypes.length-1]
+            if (tileMap.style === MapType.CustomMap) activeMapType = tileMap
+            else console.warn("Nivalis: tipo di mappa personalizzato assente")
+        }
+        Component.onCompleted: { chooseMap(); win.resetMap() }
+        onSupportedMapTypesChanged: chooseMap()
+        center: win.origin
+        zoomLevel: 14
+        onMapReadyChanged: if (mapReady) console.log("Nivalis: Qt Location pronto. Piattaforma:", Qt.platform.pluginName)
+        onErrorChanged: if (error !== Map.NoError) console.warn("Nivalis:", errorString)
+        DragHandler { target: null; onTranslationChanged: delta => map.pan(-delta.x, -delta.y) }
+        Marker { person: 0; coordinate: QtPositioning.coordinate(45.4713,9.1747) }
+        Marker { person: 1; coordinate: QtPositioning.coordinate(45.4709,9.2018) }
+        Marker { person: 2; coordinate: QtPositioning.coordinate(45.4616,9.1990) }
+        Marker { person: 3; coordinate: QtPositioning.coordinate(45.4619,9.1785) }
+    }
+    MouseArea {
+        anchors.fill: map
+        acceptedButtons: Qt.NoButton
+        scrollGestureEnabled: true
+        onWheel: event => {
+            const angle = event.angleDelta.y
+            const pixels = event.pixelDelta.y
+            const step = angle !== 0 ? angle / 120 : pixels / 120
+            if (!map.mapReady || step === 0) { event.accepted = false; return }
+            const cursor = Qt.point(event.x, event.y)
+            const focus = map.toCoordinate(cursor, false)
+            const before = map.zoomLevel
+            const next = Math.max(2, Math.min(19, before + step))
+            if (next !== before) {
+                map.zoomLevel = next
+                if (focus.isValid) map.alignCoordinateToPoint(focus, cursor)
+            }
+            // Leave pixel-only streams unconsumed so Qt Quick forwards later updates.
+            event.accepted = angle !== 0
+        }
+    }
+    Rectangle {
+        id: strip
+        anchors.top: map.bottom; width: win.width; height: 26
+        color: "#1d3148"
+        Text {
+            x: 12; anchors.verticalCenter: parent.verticalCenter
+            color: win.writeError ? "#ffb9af" : "#c5daec"; font.pixelSize: 12
+            text: win.writeError ? "Errore di salvataggio" : map.error !== Map.NoError ? map.errorString : "Posizioni simulate" + (win.compact ? "" : "   ·   Zoom " + Number(map.zoomLevel.toFixed(2)))
+            width: parent.width/2 - 48; elide: Text.ElideRight
+        }
+        Rectangle { anchors.centerIn: parent; width: 48; height: 4; radius: 2; color: split.containsMouse || split.pressed ? "#72dafa" : "#7995ac" }
+        MouseArea {
+            id: split
+            width: 100; height: parent.height; anchors.centerIn: parent
+            cursorShape: Qt.SplitVCursor; hoverEnabled: true
+            property real offset
+            onPressed: ev => offset = ev.y
+            onPositionChanged: ev => {
+                if (pressed) {
+                    const target = map.height + ev.y - offset
+                    win.portion = Math.max(156, Math.min(win.usable-108, target))/win.usable
+                }
+            }
+            onDoubleClicked: win.portion = 0.51
+        }
+        Text {
+            anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+            text: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
+            linkColor: "#c9e6ff"; font.pixelSize: 12
+            onLinkActivated: link => Qt.openUrlExternally(link)
+        }
+    }
+    Rectangle {
+        id: tabs
+        anchors.top: strip.bottom; width: win.width; height: 48
+        color: "#142238"
+        Row {
+            anchors.fill: parent
+            Repeater {
+                model: win.names
+                delegate: Rectangle {
+                    id: tab
+                    required property int index
+                    required property string modelData
+                    property bool current: win.chat === index
+                    height: tabs.height; width: tabs.width/4
+                    activeFocusOnTab: true
+                    color: hit.containsMouse || activeFocus ? "#263d55" : current ? "#1c324b" : "transparent"
+                    Accessible.name: modelData
+                    Accessible.role: Accessible.PageTab
+                    Accessible.onPressAction: win.openChat(index)
+                    Keys.onReturnPressed: win.openChat(index)
+                    Keys.onSpacePressed: win.openChat(index)
+                    Row {
+                        anchors.centerIn: parent; spacing: 8
+                        Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: win.colors[tab.index] }
+                        Text { text: tab.modelData; textFormat: Text.PlainText; width: Math.min(implicitWidth, tab.width - 30); elide: Text.ElideRight; color: tab.current ? "#ffffff" : "#c3cee0"; font.pixelSize: 15; font.bold: tab.current }
+                    }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 3; color: win.colors[tab.index]; visible: tab.current }
+                    MouseArea { id: hit; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true; onClicked: win.openChat(tab.index) }
+                }
+            }
+        }
+    }
+    ListView {
+        id: history
+        objectName: "history"
+        anchors.top: tabs.bottom; anchors.bottom: composer.top
+        width: win.width
+        clip: true
+        spacing: 8
+        header: Item { width: 1; height: 12 }
+        footer: Item { width: 1; height: 12 }
+        boundsBehavior: Flickable.StopAtBounds
+        model: win.threads[win.chat]
+        delegate: Item {
+            id: line
+            required property int sender
+            required property string body
+            required property string stamp
+            readonly property bool mine: sender === 0
+            width: history.width; height: bubble.height
+            Rectangle {
+                id: bubble
+                width: Math.min(line.width*0.77, Math.max(msg.implicitWidth, info.implicitWidth)+28)
+                height: msg.height + (info.visible ? 42 : 22)
+                x: line.mine ? line.width-width-18 : 18
+                color: line.mine ? "#19599e" : "#25364e"; radius: 13
+                Row {
+                    id: info; x: 14; y: 8; spacing: 9
+                    Text {
+                        visible: !line.mine
+                        text: win.names[line.sender]; textFormat: Text.PlainText
+                        font.pixelSize: 13; font.weight: Font.DemiBold
+                        color: win.colors[line.sender]
+                    }
+                    Text { text: line.stamp; font.pixelSize: 12; color: line.mine ? "#d9efff" : "#acbed7" }
+                }
+                Text {
+                    id: msg; x: 14; y: 30; width: parent.width-28
+                    text: line.body; textFormat: Text.PlainText
+                    color: "#f5f8ff"; font.pixelSize: 16
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+        Component.onCompleted: Qt.callLater(win.last)
+        onHeightChanged: Qt.callLater(win.last)
+    }
+    Rectangle {
+        id: composer
+        anchors.bottom: parent.bottom; width: win.width; height: 68
+        color: "#142238"
+        Rectangle {
+            x: 14; y: 12; height: 44
+            width: sendBtn.x - 24
+            radius: 11; color: "#1d2e45"
+            border.color: input.activeFocus ? "#6095bc" : "#344961"
+            Text {
+                x: 14; anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: win.chat ? "Scrivi a " + win.names[win.chat] + "…" : "Scrivi alla famiglia…"
+                visible: !input.text.length; color: "#a6bad2"; font.pixelSize: 15
+            }
+            TextInput {
+                id: input
+                objectName: "input"
+                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
+                verticalAlignment: TextInput.AlignVCenter
+                font.pixelSize: 16; color: "white"
+                selectionColor: "#2269a7"; selectedTextColor: "white"
+                maximumLength: 3000
+                clip: true; selectByMouse: true; activeFocusOnTab: true
+                Accessible.name: "Messaggio per " + win.names[win.chat]
+                onAccepted: win.send()
+            }
+        }
+        Action {
+            id: sendBtn
+            label: "Invia"; highlight: true; enabled: input.text.trim().length > 0
+            width: 86; height: 44; y: 12
+            anchors.right: parent.right; anchors.rightMargin: 14
+            onRun: win.send()
+        }
+    }
+}

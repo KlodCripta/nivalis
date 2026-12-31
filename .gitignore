@@ -1,0 +1,14 @@
+# Keep local profiles, launchers and database files out of the repository.
+*.private.json
+/avvia.sh
+*.sqlite*
+*.db*
+*.pem
+*.key
+.env
+.env.*
+# Local build products and patch backups
+/build*/
+*~
+*.orig
+*.rej
