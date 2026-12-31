@@ -12,11 +12,13 @@ Each family will run its own [Prosody](https://prosody.im/) XMPP server and deci
 
 ## Development status
 
-**First milestone · Alpha 0.0.1**
+**GNU/Linux · 0.0.1-dev** · [Build and test the desktop client](desktop/BUILDING.md)
 
-Development started with an experimental XMPP desktop client. The first milestone is a working exchange between a GNU/Linux computer and an Android phone. Both devices should be able to send and receive messages. The desktop map should display the phone’s last shared position and the time it was recorded.
+The Qt 6 client supports direct text messages between four test accounts on a self-hosted XMPP server. Selecting a marker opens the corresponding conversation. Each account keeps its own SQLite history and drafts.
 
-There is no installable release yet.
+Two GNU/Linux clients exchanged messages over a local network using Prosody. A message sent while the recipient was offline appeared once in the correct conversation after reconnection.
+
+The map uses simulated positions. The family group is available in the local demo only. Android development is planned after the desktop client is working. There is no packaged release yet.
 
 ## Planned features
 
@@ -27,7 +29,7 @@ There is no installable release yet.
 
 ## Privacy and hosting
 
-The planned clients will use TLS for connections to the server. Messages and shared locations will be readable by the server operator. End-to-end encryption is outside the scope of the first release.
+Use test data only. The desktop client requires TLS for XMPP connections. Messages are readable by the server operator and stored locally in plain text. Anyone using the same Linux account can open the local history. The map requests tiles from OpenStreetMap for the visible area.
 
 ## License
 
