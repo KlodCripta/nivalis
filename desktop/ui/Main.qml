@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Lab 02: optional live XMPP chats, simulated map locations.
 import QtQuick
+import QtQuick.Controls.Basic as Basic
 import QtLocation
 import QtPositioning
 
@@ -51,9 +52,9 @@ Window {
     readonly property var origin: QtPositioning.coordinate(45.4654, 9.1885)
     readonly property var names: ["Famiglia", people[1], people[2], people[3]]
     function ordinal(i) { return live ? Number(people[i].slice(-1)) - 1 : i }
-    readonly property var palette: ["#71d9ff", "#d9a7ff", "#ffcb78", "#6ae4b7"]
+    readonly property var markerPalette: ["#71d9ff", "#d9a7ff", "#ffcb78", "#6ae4b7"]
     readonly property var fills: ["#1265c1", "#8436bc", "#b65806", "#08735b"]
-    readonly property var colors: [palette[ordinal(0)], palette[ordinal(1)], palette[ordinal(2)], palette[ordinal(3)]]
+    readonly property var colors: [markerPalette[ordinal(0)], markerPalette[ordinal(1)], markerPalette[ordinal(2)], markerPalette[ordinal(3)]]
     readonly property var inks: [fills[ordinal(0)], fills[ordinal(1)], fills[ordinal(2)], fills[ordinal(3)]]
     property int chat: 0
     property real portion: 0.51
@@ -136,6 +137,116 @@ Window {
         id: directThree
         ListElement { sender: 3; body: "Sabato vado in centro."; stamp: "15:45" }
         ListElement { sender: 0; body: "A che ora parti?"; stamp: "15:51" }
+    }
+
+    // Keep popups in the window, including on Wayland.
+    component ContextPopup: Basic.Menu {
+        parent: win.contentItem
+        width: 215
+        padding: 5
+        margins: 6
+        focus: true
+        background: Rectangle {
+            radius: 10
+            color: "#16283e"
+            border.color: "#47617f"
+        }
+        function showAt(item, x, y) {
+            const p = item.mapToItem(win.contentItem, x, y)
+            popup(p.x, p.y)
+        }
+    }
+    component Choice: Basic.MenuItem {
+        id: option
+        height: 36
+        hoverEnabled: true
+        leftPadding: 12
+        rightPadding: 12
+        contentItem: Text {
+            text: option.text
+            textFormat: Text.PlainText
+            color: option.enabled ? "#f4f8ff" : "#899db4"
+            font.pixelSize: 14
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            color: option.highlighted || option.hovered ? "#2d4d70" : "transparent"
+            radius: 6
+        }
+    }
+    component EditArea: MouseArea {
+        required property TextInput field
+        required property ContextPopup menu
+        anchors.fill: parent
+        acceptedButtons: Qt.RightButton
+        onClicked: event => {
+            field.forceActiveFocus()
+            if (field.selectionStart === field.selectionEnd) {
+                const p = mapToItem(field, event.x, event.y)
+                field.cursorPosition = field.positionAt(p.x, p.y)
+            }
+            menu.showAt(this, event.x, event.y)
+        }
+    }
+    ContextPopup {
+        id: draftMenu
+        objectName: "draftMenu"
+        Choice { text: "Taglia"; enabled: input.selectionStart !== input.selectionEnd; onTriggered: input.cut() }
+        Choice { text: "Copia"; enabled: input.selectionStart !== input.selectionEnd; onTriggered: input.copy() }
+        Choice { text: "Incolla"; enabled: input.canPaste; onTriggered: input.paste() }
+        Choice { text: "Seleziona tutto"; enabled: input.length > 0; onTriggered: input.selectAll() }
+    }
+    ContextPopup {
+        id: passwordMenu
+        objectName: "passwordMenu"
+        Choice { text: "Incolla"; enabled: secret.canPaste; onTriggered: secret.paste() }
+        Choice { text: "Seleziona tutto"; enabled: secret.length > 0; onTriggered: secret.selectAll() }
+        Choice { text: "Svuota campo"; enabled: secret.length > 0; onTriggered: secret.clear() }
+    }
+    // A clipboard helper for plain text only. It never receives password data.
+    TextEdit {
+        id: clipWriter
+        visible: false
+        readOnly: true
+        textFormat: TextEdit.PlainText
+        function put(value) {
+            text = value
+            selectAll()
+            copy()
+            text = ""
+        }
+    }
+    ContextPopup {
+        id: messageMenu
+        objectName: "messageMenu"
+        property string body
+        property string excerpt
+        Choice { text: "Copia messaggio"; onTriggered: clipWriter.put(messageMenu.body) }
+        Choice {
+            text: "Copia selezione"
+            enabled: messageMenu.excerpt.length > 0
+            onTriggered: clipWriter.put(messageMenu.excerpt)
+        }
+        onClosed: { body = ""; excerpt = "" }
+    }
+    ContextPopup {
+        id: mapMenu
+        objectName: "mapMenu"
+        property var location
+        Choice {
+            text: "Copia coordinate"
+            enabled: !!mapMenu.location && mapMenu.location.isValid
+            onTriggered: {
+                const p = mapMenu.location
+                clipWriter.put(p.latitude.toFixed(6) + ", " + p.longitude.toFixed(6))
+            }
+        }
+        Choice {
+            text: "Centra qui"
+            enabled: !!mapMenu.location && mapMenu.location.isValid
+            onTriggered: map.center = mapMenu.location
+        }
+        Choice { text: "Ricentra mappa"; onTriggered: win.resetMap() }
     }
 
     component Action: Rectangle {
@@ -243,8 +354,17 @@ Window {
                 echoMode: TextInput.Password
                 inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
                 Accessible.name: "Password XMPP"
+                persistentSelection: passwordMenu.visible
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Menu ||
+                            (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                        passwordMenu.showAt(secret, cursorRectangle.x, cursorRectangle.y + cursorRectangle.height)
+                        event.accepted = true
+                    }
+                }
                 onAccepted: if (loginButton.enabled) loginButton.run()
             }
+            EditArea { field: secret; menu: passwordMenu }
         }
         Action {
             id: loginButton
@@ -331,7 +451,11 @@ Window {
     }
     MouseArea {
         anchors.fill: map
-        acceptedButtons: Qt.NoButton
+        acceptedButtons: Qt.RightButton
+        onClicked: event => {
+            mapMenu.location = map.toCoordinate(Qt.point(event.x, event.y), false)
+            mapMenu.showAt(this, event.x, event.y)
+        }
         scrollGestureEnabled: true
         onWheel: event => {
             const angle = event.angleDelta.y
@@ -449,11 +573,26 @@ Window {
                     }
                     Text { text: line.stamp; font.pixelSize: 12; color: line.mine ? "#d9efff" : "#acbed7" }
                 }
-                Text {
+                TextEdit {
+                    readOnly: true
+                    selectByMouse: true
+                    persistentSelection: messageMenu.visible
+                    selectByKeyboard: true
+                    selectionColor: "#71d9ff"
+                    selectedTextColor: "#102136"
                     id: msg; x: 14; y: 30; width: parent.width-28
-                    text: line.body; textFormat: Text.PlainText
+                    text: line.body; textFormat: TextEdit.PlainText
                     color: "#f5f8ff"; font.pixelSize: 16
-                    wrapMode: Text.Wrap
+                    wrapMode: TextEdit.Wrap
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.RightButton
+                    onClicked: event => {
+                        messageMenu.body = line.body
+                        messageMenu.excerpt = msg.selectedText || ""
+                        messageMenu.showAt(this, event.x, event.y)
+                    }
                 }
             }
         }
@@ -492,8 +631,17 @@ Window {
                 maximumLength: 3000
                 clip: true; selectByMouse: true; activeFocusOnTab: true
                 Accessible.name: "Messaggio per " + win.names[win.chat]
+                persistentSelection: draftMenu.visible
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Menu ||
+                            (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                        draftMenu.showAt(input, cursorRectangle.x, cursorRectangle.y + cursorRectangle.height)
+                        event.accepted = true
+                    }
+                }
                 onAccepted: win.send()
             }
+            EditArea { field: input; menu: draftMenu }
         }
         Action {
             id: sendBtn

@@ -11,6 +11,39 @@ class UiTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void contextMenus()
+    {
+        LocalStore store;
+        QVERIFY(store.open(":memory:"));
+        QQmlApplicationEngine engine;
+        const QStringList people{"Io", "Irene", "Elia", "Marta"};
+        engine.setInitialProperties({{"people",people},{"testMode",true},
+                                     {"store",QVariant::fromValue(&store)}});
+        engine.load(QUrl("qrc:/ui/Main.qml"));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(w);
+        w->requestActivate();
+        QTRY_VERIFY(w->isVisible());
+        auto input = w->findChild<QQuickItem *>("input");
+        auto map = w->findChild<QQuickItem *>("map");
+        QVERIFY(input && map);
+        const auto openMenu = [w](QQuickItem *item, const char *name) {
+            auto menu = w->findChild<QObject *>(name);
+            QVERIFY(menu);
+            const auto click = item->mapToScene(QPointF(15, 14)).toPoint();
+            QTest::mouseClick(w, Qt::RightButton, Qt::NoModifier, click);
+            QTRY_VERIFY(menu->property("visible").toBool());
+            QTest::keyClick(w, Qt::Key_Escape);
+            QTRY_VERIFY(!menu->property("visible").toBool());
+        };
+        input->setProperty("text", "Prova");
+        openMenu(input, "draftMenu");
+        QCOMPARE(input->property("text").toString(), QString("Prova"));
+        openMenu(map, "mapMenu");
+        QVERIFY(store.messages(0).isEmpty());
+        QVERIFY(w->close());
+    }
     void disconnectedProfile()
     {
         LocalStore store;
