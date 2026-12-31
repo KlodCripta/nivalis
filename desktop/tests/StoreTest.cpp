@@ -8,6 +8,23 @@ class StoreTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void receivedMessagesPreserveDrafts()
+    {
+        LocalStore s;
+        QVERIFY(s.open(":memory:"));
+        QVERIFY(s.saveDraft(1, "Bozza"));
+        QVERIFY(s.write(1, "Prova", 1, "abc", "", 123).contains("body"));
+        QVERIFY(s.write(1, "Prova", 1, "abc", "", 123).value("duplicate").toBool());
+        QCOMPARE(s.messages(1).size(), 1);
+        QCOMPARE(s.draft(1), QString("Bozza"));
+        QVERIFY(s.write(2, "Errore", 1, "abc", "", 123).isEmpty());
+        QVERIFY(s.write(1, "Invio", 0, "abc", "In corso", 124).contains("body"));
+        QVERIFY(s.draft(1).isEmpty());
+        QVERIFY(!s.mark(2, "abc", "Inviato"));
+        QVERIFY(s.mark(1, "abc", "Rifiutato"));
+        QVERIFY(!s.mark(1, "abc", "Inviato"));
+        QCOMPARE(s.messages(1).last().toMap()["status"].toString(), QString("Rifiutato"));
+    }
     void reopen()
     {
         QTemporaryDir dir;

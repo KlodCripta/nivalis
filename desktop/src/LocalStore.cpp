@@ -7,9 +7,9 @@
 
 namespace {
 bool validThread(int thread) { return thread >= 0 && thread < 4; }
-QVariantMap message(const QString &text, qint64 time)
+QVariantMap message(const QString &text, qint64 time, int sender, const QString &id, const QString &state)
 {
-    return {{"body", text}, {"time", time}};
+    return {{"body", text}, {"time", time}, {"sender", sender}, {"mid", id}, {"status", state}};
 }
 }
 
@@ -36,7 +36,9 @@ bool LocalStore::open(const QString &path)
     QSqlQuery q(db);
     usable = q.exec("CREATE TABLE IF NOT EXISTS messages ("
                     "id INTEGER PRIMARY KEY, thread INTEGER NOT NULL, "
-                    "body TEXT NOT NULL, sent_ms INTEGER NOT NULL)")
+                    "body TEXT NOT NULL, sent_ms INTEGER NOT NULL, sender INTEGER NOT NULL, "
+                    "mid TEXT NOT NULL, status TEXT NOT NULL, UNIQUE(thread,sender,mid))")
+          && q.exec("UPDATE messages SET status='Invio incerto' WHERE status='In corso'")
           && q.exec("CREATE INDEX IF NOT EXISTS by_thread ON messages(thread,id)")
           && q.exec("CREATE TABLE IF NOT EXISTS drafts ("
                     "thread INTEGER PRIMARY KEY, body TEXT NOT NULL)");
@@ -48,11 +50,12 @@ QVariantList LocalStore::messages(int thread)
     QVariantList result;
     if (!usable || !validThread(thread)) return result;
     QSqlQuery q(db);
-    q.prepare("SELECT body, sent_ms FROM messages WHERE thread=? ORDER BY id");
+    q.prepare("SELECT body, sent_ms, sender, mid, status FROM messages WHERE thread=? ORDER BY id");
     q.addBindValue(thread);
     if (!q.exec()) { usable = false; return result; }
     while (q.next())
-        result.append(message(q.value(0).toString(), q.value(1).toLongLong()));
+        result.append(message(q.value(0).toString(), q.value(1).toLongLong(), q.value(2).toInt(),
+                              q.value(3).toString(), q.value(4).toString()));
     if (q.lastError().isValid()) usable = false;
     return result;
 }
@@ -89,18 +92,40 @@ QVariantMap LocalStore::send(int thread, const QString &body)
     const auto text = body.trimmed();
     if (!usable || !validThread(thread) || text.isEmpty() || body.size() > 3000)
         return {};
-    const qint64 time = QDateTime::currentMSecsSinceEpoch();
-    if (!db.transaction()) return {};
+    return write(thread, text, 0, QUuid::createUuid().toString(), "", QDateTime::currentMSecsSinceEpoch());
+}
+
+QVariantMap LocalStore::write(int thread, const QString &text, int sender, const QString &id,
+                              const QString &state, qint64 time)
+{
+    if (!usable || !validThread(thread) || (sender && sender != thread) || id.isEmpty()
+        || text.trimmed().isEmpty() || text.size() > 3000 || !db.transaction()) return {};
     QSqlQuery q(db);
-    q.prepare("INSERT INTO messages(thread,body,sent_ms) VALUES(?,?,?)");
+    q.prepare("INSERT INTO messages(thread,body,sent_ms,sender,mid,status) VALUES(?,?,?,?,?,?) "
+              "ON CONFLICT(thread,sender,mid) DO NOTHING");
     q.addBindValue(thread);
     q.addBindValue(text);
     q.addBindValue(time);
-    if (!q.exec() || !saveDraft(thread, {}) || !db.commit()) {
+    q.addBindValue(sender);
+    q.addBindValue(id);
+    q.addBindValue(state.isNull() ? QStringLiteral("") : state);
+    if (!q.exec()) { db.rollback(); return {}; }
+    if (q.numRowsAffected() == 0) { db.rollback(); return {{"duplicate", true}}; }
+    if ((!sender && !saveDraft(thread, {})) || !db.commit()) {
         db.rollback();
         return {};
     }
-    return message(text, time);
+    return message(text, time, sender, id, state);
+}
+
+bool LocalStore::mark(int thread, const QString &id, const QString &state)
+{
+    QSqlQuery q(db);
+    q.prepare("UPDATE messages SET status=? WHERE thread=? AND sender=0 AND mid=? AND status!='Rifiutato'");
+    q.addBindValue(state);
+    q.addBindValue(thread);
+    q.addBindValue(id);
+    return q.exec() && q.numRowsAffected() == 1;
 }
 
 QString LocalStore::formatStamp(qint64 ms) const

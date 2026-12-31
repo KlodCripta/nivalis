@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "ChatSession.h"
 #include "LocalStore.h"
 #include <QTemporaryDir>
 #include <QQuickWindow>
@@ -10,6 +11,34 @@ class UiTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void disconnectedProfile()
+    {
+        LocalStore store;
+        QVERIFY(store.open(":memory:"));
+        const QStringList people{"test1", "test2", "test3", "test4"};
+        ChatSession session(store, people, "example.invalid", "127.0.0.1");
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"people",people},{"testMode",true},
+                                     {"store",QVariant::fromValue(&store)},
+                                     {"session",QVariant::fromValue(&session)}});
+        engine.load(QUrl("qrc:/ui/Main.qml"));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(w);
+        auto history = w->findChild<QQuickItem *>("history");
+        auto input = w->findChild<QQuickItem *>("input");
+        auto password = w->findChild<QQuickItem *>("passwordInput");
+        QVERIFY(history && input && password && password->isVisible());
+        QCOMPARE(w->property("chat").toInt(), 1);
+        QCOMPARE(history->property("count").toInt(), 0);
+        QVERIFY(!session.submit(1,"Offline"));
+        input->forceActiveFocus();
+        input->setProperty("text", "Solo bozza");
+        QTest::keyClick(w, Qt::Key_Return);
+        QVERIFY(store.messages(1).isEmpty());
+        QVERIFY(w->close());
+        QCOMPARE(store.draft(1), QString("Solo bozza"));
+    }
     void sendAndReopen()
     {
         QTemporaryDir dir;

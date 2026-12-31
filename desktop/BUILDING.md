@@ -1,26 +1,36 @@
-# Nivalis for GNU/Linux
+# Nivalis for GNU/Linux · Lab 02
 
-This development build runs a local demo. The main window shows four simulated positions in Milan, a family chat and three direct conversations. Selecting your own marker returns to the family chat.
+This development build supports one-to-one text chats between four test accounts. The map uses simulated coordinates in Milan. The group chat is available in the local demo only.
 
 ## Build and test
 
-Use CMake 3.21 or newer, Ninja, a C++20 compiler and Qt 6.5 or newer. The build looks for Core, Gui, Quick, Qml, Positioning, Location, Sql and Test. The runtime also needs the Qt Quick, Qt Location and Qt Positioning QML modules, the Qt OSM geoservices plugin, the SQLite driver for Qt and a Qt platform plugin for the desktop session. No KDE or LXQt library is required.
+Use CMake 3.21 or newer, Ninja, a C++20 compiler, pkg-config, QXmpp for Qt 6 (QXmppQt6 1.10 or later) and Qt 6.5 or newer. The build looks for Core, Gui, Quick, Qml, Positioning, Location, Sql, Network, Xml and Test. Runtime dependencies include the Qt Quick, Qt Location and Qt Positioning QML modules, the Qt OSM geoservices plugin, a TLS backend with system trust anchors, the Qt SQLite driver and a Qt platform plugin. KDE and LXQt are optional.
 
 From this directory, run each step after the previous one succeeds.
 
 ```sh
-cmake -S . -B build -G Ninja
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
-./build/nivalis
 ```
 
-Tests use temporary databases. The UI test uses the Qt offscreen platform and itemsoverlay map plugin, so it requests no map tiles. A desktop session is needed to check the actual map, input devices and display scaling.
+Tests use temporary databases, the offscreen platform and the itemsoverlay map plugin. They cover local history, drafts, receiving a duplicate, recovering from a failed database operation and preventing submissions while disconnected. They do not connect to a real server.
+
+## Live test
+
+Provision test1 and test2 on an XMPP server with STARTTLS and a certificate trusted for its domain. Replace the documentation address and domain below with your test environment. Run once for each account in separate terminals.
+
+```sh
+./build/nivalis --account test1 --domain xmpp.example.org --host 192.0.2.10
+./build/nivalis --account test2 --domain xmpp.example.org --host 192.0.2.10
+```
+
+Enter the password in the app. Each window starts on the other account's tab. Type a short message and press Enter. Reply from the other window. Confirm both directions on the receiving side. A server acknowledgement does not prove delivery or reading by the recipient. Each profile handles direct text chats with the other three test accounts only. No MAM sync, MUC, presence display, attachments, automatic retries or GPS. A message left pending when the app closes has an uncertain outcome. Check with the recipient before resending.
 
 ## Local data
 
-Pass `--profile /path/to/names.private.json` to change the four demo names. Use a JSON array with four short display names, with the local user first. Keep personal profiles outside the source tree. Changing the names or their order chooses a different demo database.
+Running without options opens the offline messaging demo. To customize the four sample names, pass a JSON array with the local user first using --profile /path/to/names.private.json. Keep personal profiles and launchers outside the public source tree.
 
-The preloaded examples are part of the interface. New messages are saved locally on submission. Drafts are saved on switching threads or closing the window normally. The unencrypted SQLite database is under `$XDG_DATA_HOME/NivalisLab/demo-v1/` (usually `~/.local/share/NivalisLab/demo-v1/`). Only use test messages. No messages are delivered to other devices. The app does not read GPS or connect to XMPP. The map uses the network to request map tiles for the visible area from OpenStreetMap.
+SQLite stores plain text in the user data directory under NivalisLab/xmpp-lab02 or NivalisLab/demo-lab02. Each account has its own directory. Drafts are saved on switching threads or closing the window normally. The app does not save passwords to disk. A person using the same Linux account can access history without the XMPP password. The XMPP server may retain message contents. Use test data only.
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Before distribution, review the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and select a suitable tile service for the deployment.
+The map requests tiles from OpenStreetMap. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Before distribution, review the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and select a suitable tile service for the deployment.

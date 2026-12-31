@@ -16,6 +16,9 @@ public:
     Q_INVOKABLE bool saveDraft(int thread, const QString &body);
     Q_INVOKABLE QVariantMap send(int thread, const QString &body);
     Q_INVOKABLE QString formatStamp(qint64 milliseconds) const;
+    QVariantMap write(int thread, const QString &body, int sender, const QString &id,
+                      const QString &state, qint64 time);
+    bool mark(int thread, const QString &id, const QString &state);
     Q_INVOKABLE bool ready() const { return usable; }
 
 private:

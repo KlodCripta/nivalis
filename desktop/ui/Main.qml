@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Nivalis – local interface preview. Only map tiles are requested online.
-// Synthetic markers and local SQLite history, no location sensor or XMPP access.
+// Lab 02: optional live XMPP chats, simulated map locations.
 import QtQuick
 import QtLocation
 import QtPositioning
@@ -10,34 +9,74 @@ Window {
     required property var store
     required property var people
     property bool testMode: false
+    property var session: null
+    readonly property bool live: session !== null
+    readonly property bool canSend: !live || (session.online && chat > 0)
+    property var unread: [0,0,0,0]
+    function countUnread(i, n) {
+        const updated = unread.slice()
+        updated[i] = n
+        unread = updated
+    }
+    Connections {
+        target: win.session
+        function onChanged() {
+            if (win.session.online) input.forceActiveFocus()
+            else if (!win.session.busy) secret.forceActiveFocus()
+        }
+        function onAppended(thread, record) {
+            win.appendLocal(thread, record)
+            if (thread === win.chat) Qt.callLater(win.last)
+            else if (record.sender > 0) win.countUnread(thread, win.unread[thread] + 1)
+        }
+        function onProgress(thread, mid, status) {
+            const rows = win.threads[thread]
+            for (let j = rows.count - 1; j >= 0; --j) {
+                const row = rows.get(j)
+                if (row.mid === mid && row.sender === 0) {
+                    rows.setProperty(j, "stamp", win.store.formatStamp(row.epoch) + "  ·  " + status)
+                    break
+                }
+            }
+        }
+    }
     property bool writeError: false
     visible: true
     width: Math.min(960, Screen.desktopAvailableWidth - 60)
-    height: Math.min(786, Screen.desktopAvailableHeight - 80)
+    height: Math.min(live ? 836 : 786, Screen.desktopAvailableHeight - 80)
     minimumWidth: 510
-    minimumHeight: 470
-    title: "Nivalis  ·  0.0.1-dev  ·  Demo locale"
+    minimumHeight: live ? 522 : 470
+    title: "Nivalis  ·  Lab 02  ·  " + (live ? session.address : "Demo locale")
     color: "#0f192a"
     readonly property var origin: QtPositioning.coordinate(45.4654, 9.1885)
     readonly property var names: ["Famiglia", people[1], people[2], people[3]]
-    readonly property var colors: ["#71d9ff", "#d9a7ff", "#ffcb78", "#6ae4b7"]
-    readonly property var inks: ["#1265c1", "#8436bc", "#b65806", "#08735b"]
+    function ordinal(i) { return live ? Number(people[i].slice(-1)) - 1 : i }
+    readonly property var palette: ["#71d9ff", "#d9a7ff", "#ffcb78", "#6ae4b7"]
+    readonly property var fills: ["#1265c1", "#8436bc", "#b65806", "#08735b"]
+    readonly property var colors: [palette[ordinal(0)], palette[ordinal(1)], palette[ordinal(2)], palette[ordinal(3)]]
+    readonly property var inks: [fills[ordinal(0)], fills[ordinal(1)], fills[ordinal(2)], fills[ordinal(3)]]
     property int chat: 0
     property real portion: 0.51
-    readonly property int usable: height - 202
+    readonly property int usable: height - 202 - accountBar.height
     readonly property var threads: [family,directOne,directTwo,directThree]
     function loadHistory() {
+        if (live) chat = 1
         for (let i = 0; i < threads.length; ++i) {
+            if (live) threads[i].clear()
             const saved = store.messages(i)
             for (const record of saved)
                 appendLocal(i, record)
         }
         input.text = store.draft(chat)
-        input.forceActiveFocus()
+        if (live) secret.forceActiveFocus()
+        else input.forceActiveFocus()
         Qt.callLater(win.last)
     }
     function appendLocal(i, record) {
-        threads[i].append({sender: 0, body: record.body, stamp: store.formatStamp(record.time)})
+        const suffix = record.status ? "  ·  " + record.status : ""
+        threads[i].append({sender: record.sender, body: record.body,
+                           stamp: store.formatStamp(record.time) + suffix,
+                           mid: record.mid, epoch: Number(record.time)})
     }
     function flushDraft() {
         writeError = !store.saveDraft(chat, input.text)
@@ -49,9 +88,10 @@ Window {
     readonly property bool compact: width < 670
     function last() { history.positionViewAtEnd() }
     function openChat(i) {
-        if (i < 0 || i >= threads.length) return
+        if (i < 0 || i >= threads.length || (live && i === 0)) return
         if (!flushDraft()) return
         chat = i
+        countUnread(i, 0)
         input.text = store.draft(i)
         input.cursorPosition = input.text.length
         input.forceActiveFocus()
@@ -59,11 +99,16 @@ Window {
     }
     function send() {
         const message = input.text.trim()
-        if (!message) return
-        const result = store.send(chat, message)
-        writeError = !result.body
-        if (writeError) return
-        appendLocal(chat, result)
+        if (!message || !canSend) return
+        if (live) {
+            writeError = !session.submit(chat, message)
+            if (writeError) return
+        } else {
+            const result = store.send(chat, message)
+            writeError = !result.body
+            if (writeError) return
+            appendLocal(chat, result)
+        }
         input.clear()
         input.forceActiveFocus()
         Qt.callLater(win.last)
@@ -145,8 +190,8 @@ Window {
             anchors.right: tools.left; anchors.rightMargin: 20
             anchors.verticalCenter: parent.verticalCenter
             spacing: 7
-            Rectangle { width: 8; height: 8; radius: 4; color: "#f1be74"; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: win.compact ? "Demo" : "Demo locale"; font.pixelSize: 14; color: "#dce9f7" }
+            Rectangle { width: 8; height: 8; radius: 4; color: win.live && win.session.online ? "#6ae4b7" : "#f1be74"; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: win.live ? win.people[0] : win.compact ? "Demo" : "Demo locale"; font.pixelSize: 14; color: "#dce9f7" }
         }
         Row {
             id: tools
@@ -157,6 +202,66 @@ Window {
             Action { label: "Ricentra"; onRun: win.resetMap() }
         }
     }
+    Rectangle {
+        id: accountBar
+        width: win.width
+        height: win.live ? 52 : 0
+        y: header.height
+        color: "#1d3148"
+        visible: win.live
+        Text {
+            x: 16
+            anchors.verticalCenter: parent.verticalCenter
+            width: secretBox.visible ? secretBox.x - 26 : loginButton.x - 30
+            font.pixelSize: 14
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            text: !win.live ? "" : win.session.online
+                  ? (win.compact ? "Connesso" : win.session.address + "   ·   Connesso con TLS")
+                  : win.session.status
+            color: win.live && win.session.online ? "#6ae4b7" : "#ffe1aa"
+        }
+        Rectangle {
+            id: secretBox
+            anchors.right: loginButton.left; anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(280, win.width * 0.38)
+            height: 36; radius: 8
+            color: "#101e31"; border.color: secret.activeFocus ? "#71d9ff" : "#485f79"
+            visible: win.live && !win.session.online && !win.session.busy
+            Text {
+                anchors.verticalCenter: parent.verticalCenter; x: 12
+                text: "Password XMPP"; color: "#adc2d7"; font.pixelSize: 14
+                visible: !secret.text.length
+            }
+            TextInput {
+                id: secret
+                objectName: "passwordInput"
+                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                verticalAlignment: TextInput.AlignVCenter
+                activeFocusOnTab: true; color: "white"; clip: true
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                Accessible.name: "Password XMPP"
+                onAccepted: if (loginButton.enabled) loginButton.run()
+            }
+        }
+        Action {
+            id: loginButton
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            highlight: win.live && !win.session.online
+            width: 116
+            enabled: win.live && (win.session.online || win.session.busy || secret.text.length > 0)
+            label: !win.live ? "" : win.session.online ? "Disconnetti" : win.session.busy ? "Annulla" : "Accedi"
+            onRun: {
+                if (win.session.online || win.session.busy) win.session.logout()
+                else win.session.login(secret.text)
+                secret.clear()
+            }
+        }
+    }
+    function markerOwner(i) { return live ? people.indexOf("test" + (i + 1)) : i }
     component Marker: MapQuickItem {
         id: pin
         required property int person
@@ -173,7 +278,7 @@ Window {
                 color: win.inks[pin.person]
                 border.color: pin.chosen ? "#80edff" : "#ffffff"
                 border.width: pin.chosen ? 5 : 3
-                Text { text: pin.nickname[0]; anchors.centerIn: parent; color: "white"; font.pixelSize: 19; font.bold: true }
+                Text { text: win.live ? pin.nickname.slice(-1) : pin.nickname[0]; anchors.centerIn: parent; color: "white"; font.pixelSize: 19; font.bold: true }
             }
             Rectangle {
                 y: 43; anchors.horizontalCenter: parent.horizontalCenter
@@ -186,14 +291,14 @@ Window {
                     color: pin.chosen ? "#102136" : "#ffffff"
                 }
             }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            HoverHandler { cursorShape: win.live && !pin.person ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler { onTapped: win.openChat(pin.person) }
         }
     }
     Map {
         id: map
         objectName: "map"
-        x: 0; y: header.height; width: parent.width
+        x: 0; y: accountBar.y + accountBar.height; width: parent.width
         height: Math.max(156, Math.min(win.usable-108, Math.round(win.usable*win.portion)))
         clip: true
         color: "#e5ecf2"
@@ -219,10 +324,10 @@ Window {
         onMapReadyChanged: if (mapReady) console.log("Nivalis: Qt Location pronto. Piattaforma:", Qt.platform.pluginName)
         onErrorChanged: if (error !== Map.NoError) console.warn("Nivalis:", errorString)
         DragHandler { target: null; onTranslationChanged: delta => map.pan(-delta.x, -delta.y) }
-        Marker { person: 0; coordinate: QtPositioning.coordinate(45.4713,9.1747) }
-        Marker { person: 1; coordinate: QtPositioning.coordinate(45.4709,9.2018) }
-        Marker { person: 2; coordinate: QtPositioning.coordinate(45.4616,9.1990) }
-        Marker { person: 3; coordinate: QtPositioning.coordinate(45.4619,9.1785) }
+        Marker { person: win.markerOwner(0); coordinate: QtPositioning.coordinate(45.4713,9.1747) }
+        Marker { person: win.markerOwner(1); coordinate: QtPositioning.coordinate(45.4709,9.2018) }
+        Marker { person: win.markerOwner(2); coordinate: QtPositioning.coordinate(45.4616,9.1990) }
+        Marker { person: win.markerOwner(3); coordinate: QtPositioning.coordinate(45.4619,9.1785) }
     }
     MouseArea {
         anchors.fill: map
@@ -290,7 +395,8 @@ Window {
                     required property int index
                     required property string modelData
                     property bool current: win.chat === index
-                    height: tabs.height; width: tabs.width/4
+                    visible: !win.live || index > 0
+                    height: tabs.height; width: tabs.width / (win.live ? 3 : 4)
                     activeFocusOnTab: true
                     color: hit.containsMouse || activeFocus ? "#263d55" : current ? "#1c324b" : "transparent"
                     Accessible.name: modelData
@@ -301,7 +407,7 @@ Window {
                     Row {
                         anchors.centerIn: parent; spacing: 8
                         Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: win.colors[tab.index] }
-                        Text { text: tab.modelData; textFormat: Text.PlainText; width: Math.min(implicitWidth, tab.width - 30); elide: Text.ElideRight; color: tab.current ? "#ffffff" : "#c3cee0"; font.pixelSize: 15; font.bold: tab.current }
+                        Text { text: tab.modelData + (win.unread[tab.index] ? "  (" + win.unread[tab.index] + ")" : ""); textFormat: Text.PlainText; width: Math.min(implicitWidth, tab.width - 30); elide: Text.ElideRight; color: tab.current ? "#ffffff" : "#c3cee0"; font.pixelSize: 15; font.bold: tab.current }
                     }
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 3; color: win.colors[tab.index]; visible: tab.current }
                     MouseArea { id: hit; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true; onClicked: win.openChat(tab.index) }
@@ -354,6 +460,13 @@ Window {
         Component.onCompleted: Qt.callLater(win.last)
         onHeightChanged: Qt.callLater(win.last)
     }
+    Text {
+        anchors.centerIn: history
+        visible: win.live && history.count === 0
+        color: "#abbed3"; font.pixelSize: 15
+        text: win.canSend ? "Inizia la conversazione con " + win.names[win.chat]
+                          : "Accedi per scambiare messaggi"
+    }
     Rectangle {
         id: composer
         anchors.bottom: parent.bottom; width: win.width; height: 68
@@ -384,7 +497,7 @@ Window {
         }
         Action {
             id: sendBtn
-            label: "Invia"; highlight: true; enabled: input.text.trim().length > 0
+            label: "Invia"; highlight: true; enabled: win.canSend && input.text.trim().length > 0
             width: 86; height: 44; y: 12
             anchors.right: parent.right; anchors.rightMargin: 14
             onRun: win.send()

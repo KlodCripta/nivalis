@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "LocalStore.h"
+#include "ChatSession.h"
+#include <memory>
+#include <QHostAddress>
+#include <QRegularExpression>
 #include <QCommandLineParser>
 #include <QCryptographicHash>
 #include <QDir>
@@ -26,7 +29,18 @@ int main(int argc, char **argv)
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({"profile", "Four local demo names in a JSON array, self first.", "file"});
+    parser.addOption({"account", "Local name of the test account (test1 to test4)", "name"});
+    parser.addOption({"domain", "XMPP domain name for authentication and TLS", "domain"});
+    parser.addOption({"host", "LAN address of the server", "address"});
     parser.process(app);
+    const bool live = parser.isSet("account");
+    const auto domain = parser.value("domain").toLower();
+    const auto host = parser.value("host");
+    if (live && (parser.isSet("profile") || QHostAddress(host).isNull()
+        || !QRegularExpression("^[a-z0-9][a-z0-9.-]*[a-z0-9]$").match(domain).hasMatch())) {
+        qCritical("Specificare il dominio XMPP e l'indirizzo LAN del server.");
+        return 1;
+    }
     QStringList people{"Io", "Irene", "Elia", "Marta"};
     if (parser.isSet("profile")) {
         QFile f(parser.value("profile"));
@@ -50,14 +64,23 @@ int main(int argc, char **argv)
         }
     }
 
+    if (live) {
+        people = QStringList{"test1", "test2", "test3", "test4"};
+        const auto account = parser.value("account");
+        if (!people.removeOne(account)) {
+            qCritical("Usa uno degli account di prova da test1 a test4.");
+            return 1;
+        }
+        people.prepend(account);
+    }
     // Avoid reassigning demo conversations when labels or their order change.
     const auto key = QCryptographicHash::hash(
-        QJsonDocument(QJsonArray::fromStringList(people)).toJson(QJsonDocument::Compact),
+        QJsonDocument(QJsonArray::fromStringList(people)).toJson(QJsonDocument::Compact) + domain.toUtf8(),
         QCryptographicHash::Sha256).toHex();
     const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    const QDir dir(base + "/demo-v1/" + QString::fromLatin1(key));
+    const QDir dir(base + (live ? "/xmpp-lab02/" : "/demo-lab02/") + QString::fromLatin1(key));
     if (base.isEmpty() || !QDir().mkpath(dir.path())) {
-        qCritical("Impossibile creare la cartella della demo.");
+        qCritical("Impossibile creare la cartella del profilo.");
         return 2;
     }
     QLockFile lock(dir.filePath("session.lock"));
@@ -68,11 +91,17 @@ int main(int argc, char **argv)
     }
     LocalStore store;
     if (!store.open(dir.filePath("history.sqlite"))) {
-        qCritical("Archivio non disponibile. Controlla la cartella della demo e il driver Qt QSQLITE.");
+        qCritical("Archivio non disponibile. Controlla la cartella del profilo e il driver Qt QSQLITE.");
         return 2;
     }
+    QVariantMap initial{{"people", people}, {"store", QVariant::fromValue(&store)}};
+    std::unique_ptr<ChatSession> session;
+    if (live) {
+        session = std::make_unique<ChatSession>(store, people, domain, host);
+        initial.insert("session", QVariant::fromValue(session.get()));
+    }
     QQmlApplicationEngine engine;
-    engine.setInitialProperties({{"people", people}, {"store", QVariant::fromValue(&store)}});
+    engine.setInitialProperties(initial);
     engine.load(QUrl("qrc:/ui/Main.qml"));
     if (engine.rootObjects().isEmpty() || !store.ready()) {
         qCritical("Verifica i moduli QML installati e la lettura della cronologia.");
