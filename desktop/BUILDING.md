@@ -1,6 +1,6 @@
-# Nivalis for GNU/Linux · Lab 04
+# Nivalis for GNU/Linux · Lab 05
 
-This GNU/Linux development build supports direct messages and a private XMPP group chat. The map supports a local PC position. Only the demo shows simulated contacts.
+This GNU/Linux development build supports direct messages and a private XMPP group chat. The map supports a manually chosen PC position and optional point sharing in a private test room. Only the demo shows simulated contacts.
 
 ## Build and test
 
@@ -18,7 +18,7 @@ Tests use temporary databases, the offscreen platform and the itemsoverlay map p
 
 ## Local PC name
 
-The PC marker defaults to the short system hostname read at startup, with “PC · locale” as a fallback. No login name is added. Open “Posizione PC” → “Rinomina PC” to override it. Save an empty field to restore automatic naming. Only the override is stored in device-lab04.ini under the local NivalisLab data directory, shared by demo and test profiles of this Linux user. Already open windows for other accounts read the new label on their next launch. Renaming does not change the system hostname, Wi-Fi associations or XMPP identity. The label stays local.
+The PC marker defaults to the short system hostname read at startup, with “PC · locale” as a fallback. No login name is added. Open “Posizione PC” → “Rinomina PC” to override it. Save an empty field to restore automatic naming. Only the override is stored in device-lab05.ini under the local NivalisLab data directory, shared by demo and test profiles of this Linux user. Already open windows for other accounts read the new label on their next launch. Renaming does not change the system hostname, Wi-Fi associations or XMPP identity. The label stays local.
 
 ## Local PC position
 
@@ -28,7 +28,17 @@ On Linux with NetworkManager, the application reads the primary Wi-Fi profile vi
 
 A network profile is a hint, not proof of physical location. Avoid saving mobile hotspots and profiles used at multiple sites. Recreating a profile can require a new association. With no recognized Wi-Fi profile, set a temporary point manually. Network changes outside NetworkManager may not be detected.
 
-This build does not use GeoClue or transmit locations to XMPP. OpenStreetMap tile requests can reveal the area being viewed. Use sample locations for testing.
+This build does not use GeoClue. Choosing a position or restoring a Wi-Fi association leaves sharing off. OpenStreetMap tile requests can reveal the area being viewed. Use sample locations for testing.
+
+## Testing point sharing
+
+Use fictional places and a controlled, members-only test room. Launch two different test accounts as described below. Once both show “Nel gruppo”, pick a public landmark on one PC with “Posizione PC” and “Solo per ora”. Click “Condividi punto”, review the coordinates and confirm. In the other window, select the sender’s chat to center on the marker. In the family chat, “Ricentra” frames the available points. Check that “Interrompi” removes the marker, and that changing the selected point or switching detected Wi-Fi profiles ends sharing. Signing back in requires a fresh confirmation. The demo has no sharing controls.
+
+To check overlapping markers, select the same public landmark in both windows and enable sharing in both. Each window should report one received point. The labels should sit side by side, with a line to each selected coordinate. Stop sharing in one window and check that the other keeps its local marker and removes the remote one.
+
+While enabled, a directed XMPP presence update to the sender’s own room occupant address carries a custom point extension (urn:nivalis:room-point:1). It contains latitude, longitude and the update time in Unix milliseconds. The one-minute refresh repeats the manually chosen point. The timestamp shows when the client refreshed the point. The PC does not measure its location. Keep device clocks in sync. Recipients discard stale points after about 150 seconds and clear them on room exit. A network failure may delay withdrawal. A mobile hotspot can move without any change in its profile.
+
+The server and all occupants of the room can receive the point, including new arrivals while it is active. The server must enforce members-only access. The client checks its own affiliation but does not audit the room configuration. When the server omits real JIDs, names are based on room nicknames. Do not use this prototype to verify anyone’s identity or whereabouts. The location extension omits the hostname, network identifiers, place label and address. Nivalis keeps incoming markers in memory and sends no chat message for location changes. The server and other clients may retain data.
 
 ## Optional online place search
 
@@ -67,6 +77,6 @@ For a live check, keep test1 connected, disconnect test2 and send a new direct m
 
 Running without options opens the offline messaging demo. To customize the four sample names, pass a JSON array with the local user first using --profile /path/to/names.private.json. Keep personal profiles and launchers outside the public source tree.
 
-SQLite stores plain text in the user data directory under NivalisLab/xmpp-lab04 or NivalisLab/demo-lab04. Each account has its own directory. Drafts are saved on switching threads or closing the window normally. The app does not save passwords to disk. A person using the same Linux account can access history without the XMPP password. The XMPP server may retain message contents. Use test data only.
+SQLite stores plain text in the user data directory under NivalisLab/xmpp-lab05 or NivalisLab/demo-lab05. Each account has its own directory. Drafts are saved on switching threads or closing the window normally. The app does not save passwords to disk. A person using the same Linux account can access history without the XMPP password. The XMPP server may retain message contents. Use test data only.
 
 The map requests tiles from OpenStreetMap. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Before distribution, review the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and select a suitable tile service for the deployment.
