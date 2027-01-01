@@ -113,8 +113,14 @@ private slots:
         QTest::keyClick(w, Qt::Key_Escape);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QCOMPARE(store.deviceName(), "Zenbook");
+        // The old Wi-Fi disconnects before the hotspot becomes usable.
+        network.select("");
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(w->property("pointInfo").toString(), "");
+        QVERIFY(!w->property("pcPoint").isValid() || w->property("pcPoint").isNull());
         network.select(travel);
-        QTRY_VERIFY(dialog->property("visible").toBool());
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(dialog->property("editingKey").toString(), travel);
         QCOMPARE(w->property("pointInfo").toString(), "");
         press("pickPoint");
         press("pickCenter");
@@ -124,6 +130,9 @@ private slots:
         press("useOnce");
         QTRY_VERIFY(w->property("pointInfo").toString().startsWith("Vacanze"));
         QVERIFY(store.place(travel).isEmpty());
+        network.select(travel);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(w->property("pointInfo").toString().startsWith("Vacanze"));
         network.select(home);
         QTRY_COMPARE(w->property("pointInfo").toString(), "Casa · Wi-Fi");
         QVERIFY(!dialog->property("visible").toBool());
