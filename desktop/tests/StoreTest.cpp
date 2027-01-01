@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "LocalStore.h"
 #include <QTemporaryDir>
+#include <QSysInfo>
 #include <QtTest/QTest>
 #include <QSqlQuery>
 
@@ -8,6 +9,36 @@ class StoreTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void deviceNameAcrossProfiles()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto config = dir.filePath("device.ini");
+        {
+            LocalStore store;
+            QVERIFY(store.open(":memory:", config));
+            QVERIFY(store.deviceName().isEmpty());
+            const QString host = QSysInfo::machineHostName().section('.', 0, 0).trimmed();
+            QVERIFY(!store.automaticName().isEmpty());
+            if (!host.isEmpty() && host.compare("localhost", Qt::CaseInsensitive) != 0 && host != "(none)")
+                QCOMPARE(store.automaticName(), host);
+            QVERIFY(store.saveDeviceName("  Zenbook  "));
+            QVERIFY(!store.saveDeviceName("A\nB"));
+            QVERIFY(!store.saveDeviceName(QString(33, 'x')));
+            QCOMPARE(store.deviceName(), "Zenbook");
+        }
+        {
+            LocalStore second;
+            QVERIFY(second.open(":memory:", config));
+            QCOMPARE(second.deviceName(), "Zenbook");
+            QVERIFY(second.saveDeviceName("  "));
+            QVERIFY(second.deviceName().isEmpty());
+        }
+        LocalStore reset;
+        QVERIFY(reset.open(":memory:", config));
+        QVERIFY(reset.deviceName().isEmpty());
+    }
+
     void manualPlaces()
     {
         QTemporaryDir dir;

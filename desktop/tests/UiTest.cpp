@@ -7,6 +7,7 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QQmlApplicationEngine>
+#include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
 class TestNetwork : public QObject
@@ -34,8 +35,10 @@ private slots:
         const QString travel = "11b9f1f3-9142-4e1b-8e15-85d6439ba605";
         TestNetwork network;
         network.select(home);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
         LocalStore store;
-        QVERIFY(store.open(":memory:"));
+        QVERIFY(store.open(":memory:", dir.filePath("device.ini")));
         QQmlApplicationEngine engine;
         const QStringList people{"Io", "Irene", "Elia", "Marta"};
         engine.setInitialProperties({{"people",people},{"testMode",true},
@@ -47,22 +50,35 @@ private slots:
         QVERIFY(w);
         w->resize(510,470);
         w->requestActivate();
-        QTRY_VERIFY(w->isVisible());
-        const auto press = [w](const char *name) {
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        auto dialog = w->findChild<QObject *>("positionDialog");
+        QVERIFY(dialog);
+        const auto press = [w, dialog](const char *name) {
             auto item = w->findChild<QQuickItem *>(name);
             QVERIFY2(item, name);
-            QTRY_VERIFY(item->isVisible() && item->isEnabled());
-            // Let the popup column relayout after fields appear or disappear.
-            item->parentItem()->ensurePolished();
-            QCoreApplication::processEvents();
-            const auto click = item->mapToScene(item->boundingRect().center()).toPoint();
+            QTRY_VERIFY2(item->window() == w && item->isVisible() && item->isEnabled(), name);
+            if (dialog->property("visible").toBool())
+                QTRY_VERIFY2(dialog->property("opened").toBool(), name);
+
+            // The rename button is in a Row inside a Column inside a centered
+            // popup. Wait for the whole window to lay out, including the overlay.
+            QSignalSpy frame(w, &QQuickWindow::afterAnimating);
+            w->update();
+            QVERIFY2(frame.wait(2000), name);
+            const auto center = [item] {
+                return item->mapToScene(item->boundingRect().center()).toPoint();
+            };
+            const auto click = center();
+            w->update();
+            QVERIFY2(frame.wait(2000), name);
+            QCOMPARE(center(), click);
+            QVERIFY2(item->isVisible() && item->isEnabled(), name);
             QVERIFY2(QRect(0,0,w->width(),w->height()).contains(click), name);
             QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, click);
         };
-        auto dialog = w->findChild<QObject *>("positionDialog");
         auto label = w->findChild<QQuickItem *>("placeName");
         auto street = w->findChild<QQuickItem *>("placeAddress");
-        QVERIFY(dialog && label && street);
+        QVERIFY(label && street);
         QTRY_VERIFY(dialog->property("visible").toBool());
         press("pickPoint");
         QTRY_VERIFY(w->property("picking").toBool());
@@ -73,6 +89,30 @@ private slots:
         press("savePoint");
         QTRY_COMPARE(store.place(home).value("label").toString(), "Casa");
         QCOMPARE(store.place(home).value("address").toString(), "Piazza di prova");
+        const auto homeBefore = store.place(home);
+        QVERIFY(!store.automaticName().isEmpty());
+        QCOMPARE(w->property("pcCaption").toString(), store.automaticName());
+        auto field = w->findChild<QQuickItem *>("deviceNameField");
+        QVERIFY(field);
+        press("positionButton");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        press("renameDevice");
+        QTRY_VERIFY2(dialog->property("renaming").toBool(), "Rinomina PC did not enter edit mode");
+        QTRY_VERIFY(field->isVisible());
+        field->setProperty("text", "Zenbook");
+        press("saveDevice");
+        QTRY_COMPARE(store.deviceName(), "Zenbook");
+        QTRY_COMPARE(w->property("pcCaption").toString(), "Zenbook");
+        QCOMPARE(store.place(home), homeBefore);
+        press("positionButton");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        press("renameDevice");
+        QTRY_VERIFY2(dialog->property("renaming").toBool(), "Rinomina PC did not enter edit mode");
+        QTRY_COMPARE(field->property("text").toString(), "Zenbook");
+        field->setProperty("text", "Annullato");
+        QTest::keyClick(w, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(store.deviceName(), "Zenbook");
         network.select(travel);
         QTRY_VERIFY(dialog->property("visible").toBool());
         QCOMPARE(w->property("pointInfo").toString(), "");
@@ -91,6 +131,14 @@ private slots:
         press("forgetNetwork");
         press("forgetNetwork");
         QTRY_VERIFY(!store.hasPlaces());
+        QCOMPARE(w->property("pcCaption").toString(), "Zenbook");
+        press("positionButton");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        press("renameDevice");
+        QTRY_VERIFY2(dialog->property("renaming").toBool(), "Rinomina PC did not enter edit mode");
+        field->setProperty("text", "");
+        press("saveDevice");
+        QTRY_COMPARE(w->property("pcCaption").toString(), store.automaticName());
         network.select("");
         press("positionButton");
         press("pickPoint");

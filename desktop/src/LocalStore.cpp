@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "LocalStore.h"
 #include <QDateTime>
+#include <QSettings>
+#include <QSysInfo>
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QUuid>
 
 namespace {
+QString localHostLabel()
+{
+    const auto host = QSysInfo::machineHostName().section('.', 0, 0).trimmed();
+    if (host.isEmpty() || host.compare("localhost", Qt::CaseInsensitive) == 0
+        || host == "(none)") return QStringLiteral("PC · locale");
+    return host;
+}
+
 bool validPoint(double lat, double lon)
 {
     // Match the latitude range visible on the web Mercator map.
@@ -25,6 +35,7 @@ QVariantMap message(const QString &text, qint64 time, int sender, const QString 
 
 LocalStore::LocalStore(QObject *parent)
     : QObject(parent),
+      hostLabel(localHostLabel()),
       db(QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString()))
 {
 }
@@ -37,9 +48,14 @@ LocalStore::~LocalStore()
     if (!connection.isEmpty()) QSqlDatabase::removeDatabase(connection);
 }
 
-bool LocalStore::open(const QString &path)
+bool LocalStore::open(const QString &path, const QString &settingsFile)
 {
     if (db.isOpen() || path.isEmpty()) return false;
+    deviceSettings = settingsFile;
+    if (!deviceSettings.isEmpty()) {
+        QSettings settings(deviceSettings, QSettings::IniFormat);
+        localName = settings.value("device/name").toString().trimmed();
+    }
     db.setDatabaseName(path);
     db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=1000");
     if (!db.open()) return false;
@@ -56,6 +72,23 @@ bool LocalStore::open(const QString &path)
           && q.exec("CREATE TABLE IF NOT EXISTS drafts ("
                     "thread INTEGER PRIMARY KEY, body TEXT NOT NULL)");
     return usable;
+}
+
+bool LocalStore::saveDeviceName(const QString &name)
+{
+    const auto value = name.trimmed();
+    if (deviceSettings.isEmpty() || value.size() > 32) return false;
+    for (const auto c : value)
+        if (c.category() == QChar::Other_Control || c == QChar::LineSeparator ||
+            c == QChar::ParagraphSeparator) return false;
+    QSettings settings(deviceSettings, QSettings::IniFormat);
+    if (value.isEmpty()) settings.remove("device/name");
+    else settings.setValue("device/name", value);
+    settings.sync();
+    if (settings.status() != QSettings::NoError) return false;
+    localName = value;
+    emit deviceNameChanged();
+    return true;
 }
 
 QVariantList LocalStore::messages(int thread)

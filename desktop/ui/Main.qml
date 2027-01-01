@@ -176,6 +176,7 @@ Window {
         input.forceActiveFocus()
         Qt.callLater(win.last)
     }
+    readonly property string pcCaption: store.deviceName || store.automaticName
     property var pcPoint: null
     property string pointInfo: ""
     property bool picking: false
@@ -522,10 +523,10 @@ Window {
         readonly property string nickname: win.people[person]
         readonly property bool chosen: person > 0 && win.chat === person
         z: chosen ? 2 : 1
-        anchorPoint.x: 40
+        anchorPoint.x: sourceItem.width / 2
         anchorPoint.y: 21
         sourceItem: Item {
-            width: 80; height: 68
+            width: Math.max(80, who.width + 14); height: 68
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 42; height: 42; radius: 21
@@ -536,11 +537,14 @@ Window {
             }
             Rectangle {
                 y: 43; anchors.horizontalCenter: parent.horizontalCenter
-                radius: 6; height: 23; width: who.implicitWidth + 14
+                radius: 6; height: 23; width: who.width + 14
                 color: pin.chosen ? "#88e8ff" : "#f0112034"
                 Text {
                     id: who; anchors.centerIn: parent
-                    text: pin.person === 0 ? "PC · locale" : pin.nickname; textFormat: Text.PlainText; width: Math.min(implicitWidth, 74); elide: Text.ElideRight
+                    text: pin.person === 0 ? win.pcCaption : pin.nickname
+                    textFormat: Text.PlainText
+                    width: Math.min(implicitWidth, pin.person === 0 ? 240 : 74)
+                    elide: Text.ElideRight
                     font.pixelSize: 13; font.weight: Font.DemiBold
                     color: pin.chosen ? "#102136" : "#ffffff"
                 }

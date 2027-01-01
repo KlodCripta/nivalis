@@ -7,10 +7,15 @@
 class LocalStore final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QString automaticName READ automaticName CONSTANT)
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceNameChanged)
 public:
     explicit LocalStore(QObject *parent = nullptr);
     ~LocalStore() override;
-    bool open(const QString &path);
+    bool open(const QString &path, const QString &settingsFile = {});
+    QString automaticName() const { return hostLabel; }
+    QString deviceName() const { return localName; }
+    Q_INVOKABLE bool saveDeviceName(const QString &name);
     Q_INVOKABLE QVariantMap place(const QString &key);
     Q_INVOKABLE bool hasPlaces();
     Q_INVOKABLE bool savePlace(const QString &key, const QString &label, const QString &address,
@@ -26,7 +31,13 @@ public:
     bool mark(int thread, const QString &id, const QString &state);
     Q_INVOKABLE bool ready() const { return usable; }
 
+signals:
+    void deviceNameChanged();
+
 private:
+    const QString hostLabel;
+    QString deviceSettings;
+    QString localName;
     QSqlDatabase db;
     bool usable = false;
 };

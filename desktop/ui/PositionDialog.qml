@@ -17,6 +17,8 @@ Basic.Popup {
     property string editingKey: ""
     property string error: ""
     property bool deleting: false
+    property bool renaming: false
+    readonly property bool overview: !renaming && !deleting && !candidate
     property bool firstPlace: false
     property var saved: ({})
     readonly property bool known: saved.latitude !== undefined
@@ -33,6 +35,7 @@ Basic.Popup {
         candidate = point
         error = ""
         deleting = false
+        renaming = false
         open()
     }
     function choose(remember) {
@@ -46,7 +49,12 @@ Basic.Popup {
         usePoint(candidate, title)
         close()
     }
+    function saveName() {
+        if (store.saveDeviceName(deviceNameField.text)) close()
+        else error = "Impossibile salvare il nome del PC."
+    }
     onClosed: {
+        deviceNameField.clear()
         placeName.clear()
         street.clear()
         saved = ({})
@@ -99,20 +107,23 @@ Basic.Popup {
         id: panel
         spacing: 9
         Text {
-            text: dialog.deleting ? "Dimenticare questa rete?" :
+            text: dialog.renaming ? "Rinomina PC" :
+                  dialog.deleting ? "Dimenticare questa rete?" :
                   dialog.candidate ? "Conferma la posizione del PC" :
                   dialog.known ? "Posizione del PC" :
                   dialog.firstPlace ? "Questa è la rete di casa?" : "Dove si trova il PC?"
             color: "#f7fbff"; font.pixelSize: 21; font.bold: true
         }
         Text {
+            visible: !dialog.renaming
             width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
             text: dialog.profileKey ? "Profilo Wi-Fi  ·  " + dialog.profileName : "Modalità manuale"
             color: "#71d9ff"; font.pixelSize: 14; font.bold: true
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap
-            text: dialog.deleting ? "Il luogo salvato per questa rete sarà eliminato e il punto verrà tolto dalla mappa." :
+            text: dialog.renaming ? "Il nome vale per tutti i profili di Nivalis di questo utente. Lascia il campo vuoto per usare il nome del sistema." :
+                  dialog.deleting ? "Il luogo salvato per questa rete sarà eliminato e il punto verrà tolto dalla mappa." :
                   dialog.candidate ? "Il punto resta sul PC. Per un hotspot usa «Solo per ora»." :
                   dialog.known ? "Il punto è associato a questo profilo Wi-Fi e resta su questo PC." :
                   dialog.profileKey ? "Scegli il punto sulla mappa. Potrai associarlo a questa rete Wi-Fi per ritrovarlo al prossimo accesso." :
@@ -146,17 +157,59 @@ Basic.Popup {
             text: "Se associ la rete, il luogo sarà salvato in chiaro sul PC."
             color: "#b2c7dc"; font.pixelSize: 13
         }
+        Row {
+            visible: dialog.overview
+            width: panel.width
+            spacing: 10
+            Text {
+                width: parent.width - renameButton.width - parent.spacing
+                anchors.verticalCenter: parent.verticalCenter
+                text: dialog.store.deviceName || dialog.store.automaticName
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.pixelSize: 15; font.bold: true; color: "#f7fbff"
+            }
+            Option {
+                id: renameButton
+                objectName: "renameDevice"
+                width: 132
+                text: "Rinomina PC"
+                onClicked: {
+                    dialog.error = ""
+                    dialog.renaming = true
+                    deviceNameField.text = dialog.store.deviceName
+                    deviceNameField.forceActiveFocus()
+                    deviceNameField.selectAll()
+                }
+            }
+        }
+        Field {
+            id: deviceNameField
+            objectName: "deviceNameField"
+            visible: dialog.renaming
+            placeholderText: dialog.store.automaticName
+            Accessible.name: "Nome del PC"
+            maximumLength: 32
+            onAccepted: dialog.saveName()
+        }
+        Option {
+            objectName: "saveDevice"
+            visible: dialog.renaming
+            primary: true
+            text: deviceNameField.text.trim().length ? "Salva nome" : "Usa nome del sistema"
+            onClicked: dialog.saveName()
+        }
         Option {
             objectName: "pickPoint"
-            visible: !dialog.deleting && !dialog.candidate
+            visible: dialog.overview
             primary: true
             text: "Scegli sulla mappa"
             onClicked: { dialog.close(); dialog.pick() }
         }
         Option {
             objectName: "editPlace"
-            visible: !dialog.deleting && !dialog.candidate && dialog.known
-            text: "Modifica nome o indirizzo"
+            visible: dialog.overview && dialog.known
+            text: "Modifica nome o indirizzo del luogo"
             onClicked: dialog.showPoint(QtPositioning.coordinate(dialog.saved.latitude, dialog.saved.longitude))
         }
         Option {
@@ -175,13 +228,13 @@ Basic.Popup {
         }
         Option {
             objectName: "clearPosition"
-            visible: !dialog.deleting && !dialog.candidate && dialog.hasPoint
+            visible: dialog.overview && dialog.hasPoint
             text: "Togli il punto per ora"
             onClicked: { dialog.close(); dialog.clearPoint() }
         }
         Option {
             objectName: "forgetNetwork"
-            visible: !dialog.candidate && dialog.known
+            visible: !dialog.renaming && !dialog.candidate && dialog.known
             text: dialog.deleting ? "Conferma eliminazione" : "Dimentica questa rete"
             danger: true
             onClicked: {
@@ -195,6 +248,6 @@ Basic.Popup {
             }
         }
         Text { visible: text.length > 0; text: dialog.error; font.pixelSize: 14; color: "#ffb9af" }
-        Option { text: dialog.candidate || dialog.deleting ? "Annulla" : "Chiudi"; onClicked: dialog.close() }
+        Option { text: dialog.overview ? "Chiudi" : "Annulla"; onClicked: dialog.close() }
     }
 }

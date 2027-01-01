@@ -91,7 +91,7 @@ int main(int argc, char **argv)
         return 2;
     }
     LocalStore store;
-    if (!store.open(dir.filePath("history.sqlite"))) {
+    if (!store.open(dir.filePath("history.sqlite"), QDir(base).filePath("device-lab04.ini"))) {
         qCritical("Archivio non disponibile. Controlla la cartella del profilo e il driver Qt QSQLITE.");
         return 2;
     }

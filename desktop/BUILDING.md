@@ -16,6 +16,10 @@ ctest --test-dir build --output-on-failure
 
 Tests use temporary databases, the offscreen platform and the itemsoverlay map plugin. They cover local history, drafts, receiving a duplicate, recovering from a failed database operation and preventing submissions while disconnected. They do not connect to a real server.
 
+## Local PC name
+
+The PC marker defaults to the short system hostname read at startup, with “PC · locale” as a fallback. No login name is added. Open “Posizione PC” → “Rinomina PC” to override it. Save an empty field to restore automatic naming. Only the override is stored in device-lab04.ini under the local NivalisLab data directory, shared by demo and test profiles of this Linux user. Already open windows for other accounts read the new label on their next launch. Renaming does not change the system hostname, Wi-Fi associations or XMPP identity. The label stays local.
+
 ## Local PC position
 
 Use the “Posizione PC” button to select a point, or right-click the map and choose “Imposta qui la posizione del PC”. With the crosshair, pan and zoom before selecting “Avanti”. Enter a name and optionally an address. The address is a local note. The pin is set only by the map. “Solo per ora” sets a temporary point without modifying any stored association.
