@@ -18,12 +18,14 @@ The Qt 6 desktop client supports direct messages and a members-only family chat 
 
 In direct chats, two checks mean the recipient’s client confirmed delivery. In the family chat, one check means the room confirmed the message. Neither indicates who has read it.
 
-The map displays simulated positions. Android development is planned after the desktop client is working. There is no packaged release yet.
+On the [OpenStreetMap](https://www.openstreetmap.org/about) map, you can mark the PC’s location by hand or search for a place with Photon. You can rename the marker, use a temporary location or associate a point with a Wi-Fi profile. With NetworkManager, reconnecting to that profile restores the saved point. For mobile hotspots, choose “Solo per ora” to keep the location temporary.
+
+The PC marker stays local. Other people’s markers are simulated in the demo and hidden in XMPP sessions. Android development is planned after the desktop client is working. There is no packaged release yet.
 
 ## Planned features
 
 - **Messaging** — Desktop notifications and history synchronization across devices.
-- **Map** — An [OpenStreetMap](https://www.openstreetmap.org/about) view with a timestamp for each marker. Selecting a person opens the corresponding chat.
+- **Map** — Show the last position shared by each family member and when it was updated.
 - **Location sharing** — Each person can enable continuous sharing on Android and pause it at any time. Updates are designed to slow down when the phone is stationary to save battery.
 - **Photos and documents** — Take a picture, select one from the gallery or attach a document. Photos can be sent in their original quality.
 
@@ -31,7 +33,9 @@ The map displays simulated positions. Android development is planned after the d
 
 **Use test data only.** During testing, Prosody denied a non-member access to the family room while direct messaging remained available. After admission, the new member could see recent messages sent before they joined. Check the room’s history settings before inviting someone.
 
-The desktop client requires TLS for XMPP connections. Messages are readable by the server operator and stored locally in plain text. Anyone using the same Linux account can open the local history. The map requests tiles from OpenStreetMap for the visible area.
+The desktop client requires TLS for XMPP connections. Messages are readable by the server operator and stored locally in plain text. Anyone using the same Linux account can open the local history. Saved places and Wi-Fi profile identifiers are stored locally in plain text.
+
+The map requests tiles from OpenStreetMap for the visible area. Pressing “Cerca” or Enter in the address search sends the search text to the public Photon service, which also sees the client’s IP address. To keep an address out of search requests, select the point directly on the map.
 
 ## License
 
