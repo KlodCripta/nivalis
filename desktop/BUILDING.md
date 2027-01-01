@@ -33,6 +33,10 @@ Enter the password in the app. Each window starts on the Famiglia tab. Wait for 
 
 The room uses the account name as a nickname. This lab maps only the four known nicknames to profile labels. A nickname alone cannot verify the sender's account. Use controlled test accounts only. Prosody enforces room membership. The client handles recent room history supplied on join, deduplicating by sender and message ID. Full MAM synchronization, attachments, automatic retries and GPS are outside this build. A pending message may have reached the server. Check before resending.
 
+### Check access after an invitation
+
+With test4 still outside the room, send a distinct group message from test1. Confirm that test4 cannot see it. Give test4 the member affiliation and reconnect the account. Check whether the room sends earlier messages. In the tested Prosody configuration, new members received recent messages from before their admission. The history available on entry depends on the server and room settings.
+
 ## Timestamps and delivery
 
 The conversation uses local calendar dates. Today and yesterday appear as “Oggi” and “Ieri”. Older days show the full date. Each bubble retains its local time. Delayed messages use the XMPP delay timestamp when available.

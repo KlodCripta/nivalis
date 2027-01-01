@@ -14,22 +14,24 @@ Each family will run its own [Prosody](https://prosody.im/) XMPP server and deci
 
 **GNU/Linux · 0.0.1-dev** · [Build and test the desktop client](desktop/BUILDING.md)
 
-The Qt 6 client supports direct text messages between four test accounts on a self-hosted XMPP server. Selecting a marker opens the corresponding conversation. Each account keeps its own SQLite history and drafts.
+The Qt 6 desktop client supports direct messages and a members-only family chat on a self-hosted XMPP server. The development build uses four test accounts. Each account keeps its own SQLite history and drafts. Conversations are grouped by day.
 
-Two GNU/Linux clients exchanged messages over a local network using Prosody. A message sent while the recipient was offline appeared once in the correct conversation after reconnection.
+In direct chats, two checks mean the recipient’s client confirmed delivery. In the family chat, one check means the room confirmed the message. Neither indicates who has read it.
 
-The map uses simulated positions. The family group is available in the local demo only. Android development is planned after the desktop client is working. There is no packaged release yet.
+The map displays simulated positions. Android development is planned after the desktop client is working. There is no packaged release yet.
 
 ## Planned features
 
-- **Messaging** — A family group and one-to-one conversations, with notifications and chat history across devices.
+- **Messaging** — Desktop notifications and history synchronization across devices.
 - **Map** — An [OpenStreetMap](https://www.openstreetmap.org/about) view with a timestamp for each marker. Selecting a person opens the corresponding chat.
 - **Location sharing** — Each person can enable continuous sharing on Android and pause it at any time. Updates are designed to slow down when the phone is stationary to save battery.
 - **Photos and documents** — Take a picture, select one from the gallery or attach a document. Photos can be sent in their original quality.
 
 ## Privacy and hosting
 
-Use test data only. The desktop client requires TLS for XMPP connections. Messages are readable by the server operator and stored locally in plain text. Anyone using the same Linux account can open the local history. The map requests tiles from OpenStreetMap for the visible area.
+**Use test data only.** During testing, Prosody denied a non-member access to the family room while direct messaging remained available. After admission, the new member could see recent messages sent before they joined. Check the room’s history settings before inviting someone.
+
+The desktop client requires TLS for XMPP connections. Messages are readable by the server operator and stored locally in plain text. Anyone using the same Linux account can open the local history. The map requests tiles from OpenStreetMap for the visible area.
 
 ## License
 
