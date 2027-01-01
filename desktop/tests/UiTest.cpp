@@ -145,6 +145,67 @@ private slots:
         QVERIFY(!RoomPoint::parse({invalid}, now));
     }
 
+    void markerOverlap()
+    {
+        LocalStore store;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVERIFY(store.open(":memory:", directory.filePath("device.ini")));
+        QVERIFY(store.saveDeviceName("Computer di prova"));
+        const QStringList people{"Io", "Irene", "Elia", "Marta"};
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"people",people},{"testMode",true},
+                                     {"store",QVariant::fromValue(&store)}});
+        engine.load(QUrl("qrc:/ui/Main.qml"));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(w);
+        w->resize(510, 560);
+        auto map = w->findChild<QQuickItem *>("map");
+        QVERIFY(map);
+        QTRY_VERIFY(map->property("mapReady").toBool());
+        const auto center = map->property("center").value<QGeoCoordinate>();
+        QVERIFY(w->setProperty("pcPoint", QVariant::fromValue(center)));
+        QList<QQuickItem *> pins, cards;
+        for (const auto &name : people) {
+            auto pin = w->findChild<QQuickItem *>("pin-" + name);
+            QVERIFY(pin);
+            if (!pins.isEmpty()) QVERIFY(pin->setProperty("sample", QVariant::fromValue(center)));
+            auto card = pin->property("sourceItem").value<QQuickItem *>();
+            QVERIFY(card);
+            pins << pin;
+            cards << card;
+        }
+        auto box = [&](int i) {
+            return cards[i]->mapRectToItem(map, cards[i]->boundingRect());
+        };
+        auto separated = [&]() {
+            for (int i = 0; i < cards.size(); ++i) {
+                if (!map->boundingRect().contains(box(i))) return false;
+                for (int j = 0; j < i; ++j)
+                    if (box(i).intersects(box(j))) return false;
+            }
+            return true;
+        };
+        QTRY_VERIFY(separated());
+        for (auto pin : pins) QCOMPARE(pin->property("coordinate").value<QGeoCoordinate>(), center);
+        // Remove the local point, then separate two contacts by zooming in.
+        QVERIFY(w->setProperty("pcPoint", QVariant::fromValue(nullptr)));
+        pins[3]->setProperty("sample", QVariant::fromValue(QGeoCoordinate(10, 10)));
+        auto nearby = center;
+        nearby.setLongitude(center.longitude() + 0.0005);
+        pins[2]->setProperty("sample", QVariant::fromValue(nearby));
+        QTRY_VERIFY(!box(1).intersects(box(2)));
+        QTRY_VERIFY(pins[1]->property("anchorPoint").toPointF().y() != 21);
+        map->setProperty("zoomLevel", 19.);
+        QTRY_COMPARE(pins[1]->property("anchorPoint").toPointF().y(), 21.);
+        QTRY_COMPARE(pins[2]->property("anchorPoint").toPointF().y(), 21.);
+        map->setProperty("zoomLevel", 14.);
+        QTRY_VERIFY(pins[1]->property("anchorPoint").toPointF().y() != 21);
+        pins[2]->setProperty("sample", QVariant::fromValue(QGeoCoordinate(10, 11)));
+        QTRY_COMPARE(pins[1]->property("anchorPoint").toPointF().y(), 21.);
+    }
+
     void searchFailures()
     {
         OfflineNetwork http;

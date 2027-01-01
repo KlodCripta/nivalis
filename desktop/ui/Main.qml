@@ -639,6 +639,63 @@ Window {
         }
     }
     function markerOwner(i) { return live ? people.indexOf("test" + (i + 1)) : i }
+    // Work in screen pixels. Changing the zoom can separate nearby points.
+    // Only the callout moves, never the coordinate used for sharing or centering.
+    function arrangePins(pins) {
+        const gap = 8, h = 68
+        const groups = []
+        const layout = {}
+        for (const pin of pins) {
+            if (!pin.visible || !pin.coordinate.isValid) continue
+            const p = map.fromCoordinate(pin.coordinate, false)
+            if (!isFinite(p.x) || !isFinite(p.y) || p.x < 0 || p.y < 0 ||
+                    p.x > map.width || p.y > map.height) continue
+            const w = pin.naturalWidth
+            groups.push({items: [{id: pin.person, x: p.x, y: p.y, w: w}],
+                         x: p.x - w / 2, y: p.y - 21, w: w})
+        }
+        // Merging two rows can create another collision. At most three merges.
+        for (let i = 0; i < groups.length; ++i) {
+            const a = groups[i]
+            for (let j = i + 1; j < groups.length; ++j) {
+                const b = groups[j]
+                if (Math.abs(a.y - b.y) >= h + gap || a.x + a.w + gap <= b.x ||
+                        b.x + b.w + gap <= a.x) continue
+                const row = a.items.concat(b.items).sort((l,r) => l.x - r.x || l.id - r.id)
+                // Cap only the widest labels, reusing spare room from short ones.
+                let free = map.width - gap * (row.length + 1)
+                let limit = free
+                const widths = row.map(p => p.w).sort((l,r) => l-r)
+                for (let k = 0; k < widths.length; ++k) {
+                    limit = Math.floor(free / (widths.length - k))
+                    if (widths[k] >= limit) break
+                    free -= widths[k]
+                }
+                const w = row.reduce((sum,p) => sum + Math.min(limit,p.w) + gap, -gap)
+                const cx = (row[0].x + row[row.length-1].x) / 2
+                const x = Math.max(gap, Math.min(map.width - gap - w, cx - w/2))
+                const top = Math.min(...row.map(p => p.y))
+                const bottom = Math.max(...row.map(p => p.y))
+                const y = bottom + 26 + h <= map.height || top < map.height - bottom
+                        ? Math.min(map.height - h - 4, bottom + 22)
+                        : Math.max(4, top - h - 22)
+                groups[i] = {items: row, x: x, y: y, w: w, limit: limit}
+                groups.splice(j, 1)
+                i = -1
+                break
+            }
+        }
+        for (const group of groups) {
+            if (group.items.length === 1) continue
+            let x = group.x
+            for (const p of group.items) {
+                const w = Math.min(group.limit, p.w)
+                layout[p.id] = {anchor: Qt.point(p.x - x, p.y - group.y), width: w}
+                x += w + gap
+            }
+        }
+        return layout
+    }
     component Marker: MapQuickItem {
         id: pin
         required property int person
@@ -651,12 +708,34 @@ Window {
         readonly property string nickname: win.people[person]
         readonly property bool chosen: person > 0 && win.chat === person
         z: chosen ? 2 : 1
-        anchorPoint.x: sourceItem.width / 2
-        anchorPoint.y: 21
+        readonly property real naturalWidth: Math.max(80, Math.min(who.implicitWidth, person === 0 ? 240 : 128) + 14)
+        readonly property var slot: map.pinLayout[person]
+        anchorPoint: slot ? slot.anchor : Qt.point(naturalWidth / 2, 21)
         sourceItem: Item {
-            width: Math.max(80, who.width + 14); height: 68
+            width: pin.slot ? pin.slot.width : pin.naturalWidth
+            height: 68
+            readonly property bool above: !!pin.slot && pin.anchorPoint.y > height / 2
+            Rectangle {
+                visible: !!pin.slot
+                x: pin.anchorPoint.x
+                y: pin.anchorPoint.y - height / 2
+                readonly property real dx: parent.width / 2 - x
+                readonly property real dy: (parent.above ? 65 : 3) - pin.anchorPoint.y
+                width: Math.hypot(dx, dy)
+                height: 2
+                color: win.inks[pin.person]
+                transformOrigin: Item.Left
+                rotation: Math.atan2(dy, dx) * 180 / Math.PI
+            }
+            Rectangle {
+                visible: !!pin.slot
+                x: pin.anchorPoint.x - 5; y: pin.anchorPoint.y - 5
+                width: 10; height: 10; radius: 5
+                color: win.inks[pin.person]; border.width: 2; border.color: "white"
+            }
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.above ? 26 : 0
                 width: 42; height: 42; radius: 21
                 color: win.inks[pin.person]
                 border.color: pin.chosen ? "#80edff" : "#ffffff"
@@ -664,7 +743,7 @@ Window {
                 Text { text: win.live ? pin.nickname.slice(-1) : pin.nickname[0]; anchors.centerIn: parent; color: "white"; font.pixelSize: 19; font.bold: true }
             }
             Rectangle {
-                y: 43; anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.above ? 2 : 43; anchors.horizontalCenter: parent.horizontalCenter
                 radius: 6; height: 23; width: who.width + 14
                 color: pin.chosen ? "#88e8ff" : "#f0112034"
                 Text {
@@ -672,7 +751,7 @@ Window {
                     text: pin.person === 0 ? win.pcCaption : pin.nickname +
                           (pin.point ? " · " + Qt.formatTime(new Date(Number(pin.point.time)), "HH:mm") : "")
                     textFormat: Text.PlainText
-                    width: Math.min(implicitWidth, pin.person === 0 ? 240 : 128)
+                    width: Math.min(implicitWidth, pin.sourceItem.width - 14)
                     elide: Text.ElideRight
                     font.pixelSize: 13; font.weight: Font.DemiBold
                     color: pin.chosen ? "#102136" : "#ffffff"
@@ -711,10 +790,15 @@ Window {
         onMapReadyChanged: if (mapReady) console.log("Nivalis: Qt Location pronto. Piattaforma:", Qt.platform.pluginName)
         onErrorChanged: if (error !== Map.NoError) console.warn("Nivalis:", errorString)
         DragHandler { target: null; onTranslationChanged: delta => map.pan(-delta.x, -delta.y) }
-        Marker { person: win.markerOwner(0); sample: QtPositioning.coordinate(45.4713,9.1747) }
-        Marker { person: win.markerOwner(1); sample: QtPositioning.coordinate(45.4709,9.2018) }
-        Marker { person: win.markerOwner(2); sample: QtPositioning.coordinate(45.4616,9.1990) }
-        Marker { person: win.markerOwner(3); sample: QtPositioning.coordinate(45.4619,9.1785) }
+        readonly property var pinLayout: {
+            // fromCoordinate() depends on the viewport, including pan and zoom.
+            if (!mapReady || !center.isValid || zoomLevel < 0 || width < 1 || height < 1) return {}
+            return win.arrangePins([pinA, pinB, pinC, pinD])
+        }
+        Marker { id: pinA; person: win.markerOwner(0); sample: QtPositioning.coordinate(45.4713,9.1747) }
+        Marker { id: pinB; person: win.markerOwner(1); sample: QtPositioning.coordinate(45.4709,9.2018) }
+        Marker { id: pinC; person: win.markerOwner(2); sample: QtPositioning.coordinate(45.4616,9.1990) }
+        Marker { id: pinD; person: win.markerOwner(3); sample: QtPositioning.coordinate(45.4619,9.1785) }
     }
     Rectangle {
         visible: win.picking
