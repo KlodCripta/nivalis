@@ -1,10 +1,10 @@
-# Nivalis for GNU/Linux · Lab 03
+# Nivalis for GNU/Linux · Lab 04
 
-This GNU/Linux development build supports direct messages and a private XMPP group chat. The map uses simulated coordinates in Milan.
+This GNU/Linux development build supports direct messages and a private XMPP group chat. The map supports a local PC position. Only the demo shows simulated contacts.
 
 ## Build and test
 
-Use CMake 3.21 or newer, Ninja, a C++20 compiler, pkg-config, QXmpp for Qt 6 (QXmppQt6 1.10 or later) and Qt 6.5 or newer. The build looks for Core, Gui, Quick, Qml, Positioning, Location, Sql, Network, Xml and Test. Runtime dependencies include the Qt Quick, Qt Quick Controls (Basic), Qt Location and Qt Positioning QML modules, the Qt OSM geoservices plugin, a TLS backend with system trust anchors, the Qt SQLite driver and a Qt platform plugin. KDE and LXQt are optional.
+Use CMake 3.21 or newer, Ninja, a C++20 compiler, pkg-config, QXmpp for Qt 6 (QXmppQt6 1.10 or later) and Qt 6.5 or newer. The build looks for Core, Gui, Quick, Qml, Positioning, Location, Sql, Network, Xml, DBus and Test. Runtime dependencies include the Qt Quick, Qt Quick Controls (Basic), Qt Location and Qt Positioning QML modules, the Qt OSM geoservices plugin, a TLS backend with system trust anchors, the Qt SQLite driver and a Qt platform plugin. KDE and LXQt are optional.
 
 From this directory, run each step after the previous one succeeds.
 
@@ -15,6 +15,16 @@ ctest --test-dir build --output-on-failure
 ```
 
 Tests use temporary databases, the offscreen platform and the itemsoverlay map plugin. They cover local history, drafts, receiving a duplicate, recovering from a failed database operation and preventing submissions while disconnected. They do not connect to a real server.
+
+## Local PC position
+
+Use the “Posizione PC” button to select a point, or right-click the map and choose “Imposta qui la posizione del PC”. With the crosshair, pan and zoom before selecting “Avanti”. Enter a name and optionally an address. The address is a local note. The pin is set only by the map. “Solo per ora” sets a temporary point without modifying any stored association.
+
+On Linux with NetworkManager, the application reads the primary Wi-Fi profile via the system D-Bus. On a new profile the dialog invites you to select a place. “Casa” is suggested until the first association is saved. “Associa a questa rete” stores the profile UUID, place name, optional address and coordinates in the current account's plain SQLite database. Later visits to that profile restore the point automatically. Use “Posizione PC” to update or forget the current association. Hiding a point is temporary. Forgetting the association removes the row from the database, without a secure erase guarantee.
+
+A network profile is a hint, not proof of physical location. Avoid saving mobile hotspots and profiles used at multiple sites. Recreating a profile can require a new association. With no recognized Wi-Fi profile, set a temporary point manually. Network changes outside NetworkManager may not be detected.
+
+This build does not use GeoClue, look up addresses or transmit locations to XMPP. OpenStreetMap tile requests can reveal the area being viewed. Use sample locations for testing.
 
 ## Desktop shortcuts
 
@@ -33,10 +43,6 @@ Enter the password in the app. Each window starts on the Famiglia tab. Wait for 
 
 The room uses the account name as a nickname. This lab maps only the four known nicknames to profile labels. A nickname alone cannot verify the sender's account. Use controlled test accounts only. Prosody enforces room membership. The client handles recent room history supplied on join, deduplicating by sender and message ID. Full MAM synchronization, attachments, automatic retries and GPS are outside this build. A pending message may have reached the server. Check before resending.
 
-### Check access after an invitation
-
-With test4 still outside the room, send a distinct group message from test1. Confirm that test4 cannot see it. Give test4 the member affiliation and reconnect the account. Check whether the room sends earlier messages. In the tested Prosody configuration, new members received recent messages from before their admission. The history available on entry depends on the server and room settings.
-
 ## Timestamps and delivery
 
 The conversation uses local calendar dates. Today and yesterday appear as “Oggi” and “Ieri”. Older days show the full date. Each bubble retains its local time. Delayed messages use the XMPP delay timestamp when available.
@@ -49,6 +55,6 @@ For a live check, keep test1 connected, disconnect test2 and send a new direct m
 
 Running without options opens the offline messaging demo. To customize the four sample names, pass a JSON array with the local user first using --profile /path/to/names.private.json. Keep personal profiles and launchers outside the public source tree.
 
-SQLite stores plain text in the user data directory under NivalisLab/xmpp-lab03 or NivalisLab/demo-lab03. Each account has its own directory. Drafts are saved on switching threads or closing the window normally. The app does not save passwords to disk. A person using the same Linux account can access history without the XMPP password. The XMPP server may retain message contents. Use test data only.
+SQLite stores plain text in the user data directory under NivalisLab/xmpp-lab04 or NivalisLab/demo-lab04. Each account has its own directory. Drafts are saved on switching threads or closing the window normally. The app does not save passwords to disk. A person using the same Linux account can access history without the XMPP password. The XMPP server may retain message contents. Use test data only.
 
 The map requests tiles from OpenStreetMap. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Before distribution, review the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) and select a suitable tile service for the deployment.

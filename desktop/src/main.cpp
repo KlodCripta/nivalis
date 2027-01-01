@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ChatSession.h"
+#include "NetworkProfile.h"
 #include <memory>
 #include <QHostAddress>
 #include <QRegularExpression>
@@ -78,7 +79,7 @@ int main(int argc, char **argv)
         QJsonDocument(QJsonArray::fromStringList(people)).toJson(QJsonDocument::Compact) + domain.toUtf8(),
         QCryptographicHash::Sha256).toHex();
     const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    const QDir dir(base + (live ? "/xmpp-lab03/" : "/demo-lab03/") + QString::fromLatin1(key));
+    const QDir dir(base + (live ? "/xmpp-lab04/" : "/demo-lab04/") + QString::fromLatin1(key));
     if (base.isEmpty() || !QDir().mkpath(dir.path())) {
         qCritical("Impossibile creare la cartella del profilo.");
         return 2;
@@ -100,6 +101,8 @@ int main(int argc, char **argv)
         session = std::make_unique<ChatSession>(store, people, domain, host);
         initial.insert("session", QVariant::fromValue(session.get()));
     }
+    NetworkProfile network;
+    initial.insert("network", QVariant::fromValue(&network));
     QQmlApplicationEngine engine;
     engine.setInitialProperties(initial);
     engine.load(QUrl("qrc:/ui/Main.qml"));

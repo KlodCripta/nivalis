@@ -6,6 +6,16 @@
 #include <QUuid>
 
 namespace {
+bool validPoint(double lat, double lon)
+{
+    // Match the latitude range visible on the web Mercator map.
+    return lat >= -85.051129 && lat <= 85.051129 && lon >= -180 && lon <= 180;
+}
+bool validNetwork(const QString &key)
+{
+    const QUuid uuid(key);
+    return !uuid.isNull() && key == uuid.toString(QUuid::WithoutBraces);
+}
 bool validThread(int thread) { return thread >= 0 && thread < 4; }
 QVariantMap message(const QString &text, qint64 time, int sender, const QString &id, const QString &state)
 {
@@ -40,6 +50,9 @@ bool LocalStore::open(const QString &path)
                     "mid TEXT NOT NULL, status TEXT NOT NULL, UNIQUE(thread,sender,mid))")
           && q.exec("UPDATE messages SET status='Invio incerto' WHERE status='In corso'")
           && q.exec("CREATE INDEX IF NOT EXISTS by_thread ON messages(thread,id)")
+          && q.exec("CREATE TABLE IF NOT EXISTS places ("
+                    "network TEXT PRIMARY KEY, label TEXT NOT NULL, address TEXT NOT NULL, "
+                    "latitude REAL NOT NULL, longitude REAL NOT NULL)")
           && q.exec("CREATE TABLE IF NOT EXISTS drafts ("
                     "thread INTEGER PRIMARY KEY, body TEXT NOT NULL)");
     return usable;
@@ -135,4 +148,46 @@ bool LocalStore::mark(int thread, const QString &id, const QString &state)
 QString LocalStore::formatStamp(qint64 ms) const
 {
     return QDateTime::fromMSecsSinceEpoch(ms).toString("HH:mm");
+}
+
+QVariantMap LocalStore::place(const QString &key)
+{
+    if (!usable || !validNetwork(key)) return {};
+    QSqlQuery q(db);
+    q.prepare("SELECT latitude,longitude,label,address FROM places WHERE network=?");
+    q.addBindValue(key);
+    if (!q.exec() || !q.next()) return {};
+    const double lat = q.value(0).toDouble(), lon = q.value(1).toDouble();
+    if (!validPoint(lat, lon)) return {};
+    return {{"latitude", lat}, {"longitude", lon}, {"label", q.value(2)}, {"address", q.value(3)}};
+}
+
+bool LocalStore::hasPlaces()
+{
+    QSqlQuery q(db);
+    return usable && q.exec("SELECT 1 FROM places LIMIT 1") && q.next();
+}
+
+bool LocalStore::savePlace(const QString &key, const QString &label, const QString &address,
+                           double lat, double lon)
+{
+    if (!usable || !validNetwork(key) || !validPoint(lat, lon) || label.trimmed().isEmpty()
+        || label.size() > 36 || address.size() > 160) return false;
+    QSqlQuery q(db);
+    q.prepare("INSERT OR REPLACE INTO places(network,label,address,latitude,longitude) VALUES(?,?,?,?,?)");
+    q.addBindValue(key);
+    q.addBindValue(label.trimmed());
+    q.addBindValue(address.isNull() ? QStringLiteral("") : address.trimmed());
+    q.addBindValue(lat);
+    q.addBindValue(lon);
+    return q.exec();
+}
+
+bool LocalStore::forgetPlace(const QString &key)
+{
+    if (!usable || !validNetwork(key)) return false;
+    QSqlQuery q(db);
+    q.prepare("DELETE FROM places WHERE network=?");
+    q.addBindValue(key);
+    return q.exec() && q.numRowsAffected() == 1;
 }

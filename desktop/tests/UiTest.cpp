@@ -9,10 +9,99 @@
 #include <QQmlApplicationEngine>
 #include <QtTest/QTest>
 
+class TestNetwork : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap profile MEMBER profile NOTIFY changed)
+public:
+    QVariantMap profile;
+    void select(const QString &key)
+    {
+        profile = {{"key", key}, {"name", QStringLiteral("Profilo di prova")}};
+        emit changed();
+    }
+signals:
+    void changed();
+};
+
 class UiTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void networkPlaces()
+    {
+        const QString home = "ace774ac-6c8c-4950-97cd-824c9998eac2";
+        const QString travel = "11b9f1f3-9142-4e1b-8e15-85d6439ba605";
+        TestNetwork network;
+        network.select(home);
+        LocalStore store;
+        QVERIFY(store.open(":memory:"));
+        QQmlApplicationEngine engine;
+        const QStringList people{"Io", "Irene", "Elia", "Marta"};
+        engine.setInitialProperties({{"people",people},{"testMode",true},
+                                     {"network",QVariant::fromValue(&network)},
+                                     {"store",QVariant::fromValue(&store)}});
+        engine.load(QUrl("qrc:/ui/Main.qml"));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(w);
+        w->resize(510,470);
+        w->requestActivate();
+        QTRY_VERIFY(w->isVisible());
+        const auto press = [w](const char *name) {
+            auto item = w->findChild<QQuickItem *>(name);
+            QVERIFY2(item, name);
+            QTRY_VERIFY(item->isVisible() && item->isEnabled());
+            // Let the popup column relayout after fields appear or disappear.
+            item->parentItem()->ensurePolished();
+            QCoreApplication::processEvents();
+            const auto click = item->mapToScene(item->boundingRect().center()).toPoint();
+            QVERIFY2(QRect(0,0,w->width(),w->height()).contains(click), name);
+            QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, click);
+        };
+        auto dialog = w->findChild<QObject *>("positionDialog");
+        auto label = w->findChild<QQuickItem *>("placeName");
+        auto street = w->findChild<QQuickItem *>("placeAddress");
+        QVERIFY(dialog && label && street);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        press("pickPoint");
+        QTRY_VERIFY(w->property("picking").toBool());
+        press("pickCenter");
+        QTRY_VERIFY(label->isVisible());
+        QCOMPARE(label->property("text").toString(), "Casa");
+        street->setProperty("text", "Piazza di prova");
+        press("savePoint");
+        QTRY_COMPARE(store.place(home).value("label").toString(), "Casa");
+        QCOMPARE(store.place(home).value("address").toString(), "Piazza di prova");
+        network.select(travel);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(w->property("pointInfo").toString(), "");
+        press("pickPoint");
+        press("pickCenter");
+        QTRY_VERIFY(label->isVisible());
+        QVERIFY(label->property("text").toString().isEmpty());
+        label->setProperty("text", "Vacanze");
+        press("useOnce");
+        QTRY_VERIFY(w->property("pointInfo").toString().startsWith("Vacanze"));
+        QVERIFY(store.place(travel).isEmpty());
+        network.select(home);
+        QTRY_COMPARE(w->property("pointInfo").toString(), "Casa · Wi-Fi");
+        QVERIFY(!dialog->property("visible").toBool());
+        press("positionButton");
+        press("forgetNetwork");
+        press("forgetNetwork");
+        QTRY_VERIFY(!store.hasPlaces());
+        network.select("");
+        press("positionButton");
+        press("pickPoint");
+        press("pickCenter");
+        QTRY_VERIFY(label->isVisible());
+        QVERIFY(!street->isVisible());
+        press("useOnce");
+        QTRY_VERIFY(w->property("pointInfo").toString().startsWith("Manuale"));
+        QVERIFY(store.messages(0).isEmpty());
+        QVERIFY(w->close());
+    }
     void contextMenus()
     {
         LocalStore store;

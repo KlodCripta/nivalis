@@ -8,6 +8,39 @@ class StoreTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void manualPlaces()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto db = dir.filePath("local.sqlite");
+        const QString home = "ace774ac-6c8c-4950-97cd-824c9998eac2";
+        const QString away = "11b9f1f3-9142-4e1b-8e15-85d6439ba605";
+        {
+            LocalStore s;
+            QVERIFY(s.open(db));
+            QVERIFY(!s.hasPlaces());
+            QVERIFY(!s.savePlace("", "Casa", {}, 45, 9));
+            QVERIFY(!s.savePlace(home, "Casa", {}, 100, 9));
+            QVERIFY(!s.savePlace(home, "Casa", {}, 45, 181));
+            QVERIFY(!s.savePlace(home, "Casa", {}, qQNaN(), 10));
+            QVERIFY(!s.savePlace(home, " ", {}, 45, 9));
+            QVERIFY(s.savePlace(home, "Casa", "Via di prova", 45.5, 9.2));
+            QVERIFY(s.savePlace(away, "Vacanze", {}, 44.1, 12.5));
+            QVERIFY(s.hasPlaces());
+            QVERIFY(s.messages(0).isEmpty());
+        }
+        LocalStore s, other;
+        QVERIFY(s.open(db));
+        QVERIFY(other.open(dir.filePath("other.sqlite")));
+        QVERIFY(other.place(home).isEmpty());
+        QCOMPARE(s.place(home).value("latitude").toDouble(), 45.5);
+        QCOMPARE(s.place(home).value("address").toString(), "Via di prova");
+        QVERIFY(s.savePlace(home, "Nuova casa", {}, 45, 10));
+        QCOMPARE(s.place(home).value("label").toString(), "Nuova casa");
+        QVERIFY(s.forgetPlace(home));
+        QVERIFY(s.place(home).isEmpty());
+        QCOMPARE(s.place(away).value("longitude").toDouble(), 12.5);
+    }
     void receivedMessagesPreserveDrafts()
     {
         LocalStore s;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Lab 03: optional live XMPP chats, simulated map locations.
+// Lab 04: manual PC location, local to this session.
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtLocation
@@ -10,6 +10,35 @@ Window {
     required property var store
     required property var people
     property bool testMode: false
+    property var network: null
+    property var activeProfile: ({key: "", name: ""})
+    property bool profileReady: false
+    function applyProfile() {
+        if (!network || network.profile.key === undefined) return
+        const next = network.profile
+        const unchanged = profileReady && activeProfile.key === next.key
+        const first = !profileReady
+        profileReady = true
+        activeProfile = next
+        if (unchanged) return
+        picking = false
+        mapMenu.close()
+        positionDialog.close()
+        pcPoint = null
+        pointInfo = ""
+        const saved = store.place(next.key)
+        if (saved.latitude !== undefined) {
+            pcPoint = QtPositioning.coordinate(saved.latitude, saved.longitude)
+            pointInfo = saved.label + " · Wi-Fi"
+        } else if (first || next.key.length) {
+            positionDialog.present(null)
+        }
+        resetMap()
+    }
+    Connections {
+        target: win.network
+        function onChanged() { win.applyProfile() }
+    }
     property var session: null
     readonly property bool live: session !== null
     readonly property bool canSend: !live || (session.online && (chat > 0 || session.inFamily))
@@ -22,6 +51,7 @@ Window {
     Connections {
         target: win.session
         function onChanged() {
+            if (positionDialog.visible) return
             if (win.session.online) input.forceActiveFocus()
             else if (!win.session.busy) secret.forceActiveFocus()
         }
@@ -47,7 +77,7 @@ Window {
     height: Math.min(live ? 836 : 786, Screen.desktopAvailableHeight - 80)
     minimumWidth: 510
     minimumHeight: live ? 522 : 470
-    title: "Nivalis  ·  Lab 03  ·  " + (live ? session.address : "Demo locale")
+    title: "Nivalis  ·  Lab 04  ·  " + (live ? session.address : "Demo locale")
     color: "#0f192a"
     readonly property var origin: QtPositioning.coordinate(45.4654, 9.1885)
     readonly property var names: ["Famiglia", people[1], people[2], people[3]]
@@ -115,7 +145,7 @@ Window {
         writeError = !store.saveDraft(chat, input.text)
         return !writeError
     }
-    Component.onCompleted: loadHistory()
+    Component.onCompleted: { loadHistory(); applyProfile() }
     onClosing: event => { event.accepted = flushDraft() || input.text.length === 0 }
 
     readonly property bool compact: width < 670
@@ -146,8 +176,18 @@ Window {
         input.forceActiveFocus()
         Qt.callLater(win.last)
     }
+    property var pcPoint: null
+    property string pointInfo: ""
+    property bool picking: false
+    property var beforePick
+    property real beforeZoom
+    function cancelPick() {
+        picking = false
+        map.zoomLevel = beforeZoom
+        map.center = beforePick
+    }
     function resetMap() {
-        map.center = origin
+        map.center = pcPoint || origin
         map.zoomLevel = map.height < 246 ? 13 : 14
     }
     ListModel {
@@ -265,6 +305,13 @@ Window {
         id: mapMenu
         objectName: "mapMenu"
         property var location
+        width: 246
+        Choice {
+            objectName: "setHere"
+            text: "Imposta qui la posizione del PC"
+            enabled: !!mapMenu.location && mapMenu.location.isValid
+            onTriggered: positionDialog.present(mapMenu.location)
+        }
         Choice {
             text: "Copia coordinate"
             enabled: !!mapMenu.location && mapMenu.location.isValid
@@ -315,8 +362,33 @@ Window {
             onClicked: act.run()
         }
     }
+    PositionDialog {
+        id: positionDialog
+        parent: win.contentItem
+        store: win.store
+        profileKey: win.activeProfile.key
+        profileName: win.activeProfile.name
+        hasPoint: !!win.pcPoint
+        onPick: {
+            win.beforePick = map.center
+            win.beforeZoom = map.zoomLevel
+            win.picking = true
+        }
+        onUsePoint: (point, label) => {
+            win.pointInfo = label + " · " + Qt.formatTime(new Date(), "HH:mm")
+            win.pcPoint = point
+            map.center = point
+        }
+        onClearPoint: {
+            win.pcPoint = null
+            win.pointInfo = ""
+            win.resetMap()
+        }
+    }
+    Shortcut { sequence: "Escape"; enabled: win.picking; onActivated: win.cancelPick() }
     Rectangle {
         id: header
+        visible: !win.picking
         color: "#142238"
         width: parent.width; height: 60
         Image {
@@ -327,6 +399,7 @@ Window {
         }
         Text {
             x: 67; anchors.verticalCenter: parent.verticalCenter
+            visible: win.width >= 600
             text: "Nivalis"; font.pixelSize: 24; font.bold: true; color: "#f7fbff"
         }
         Row {
@@ -340,9 +413,37 @@ Window {
             id: tools
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            Action {
+                objectName: "positionButton"
+                label: "Posizione PC"
+                onRun: positionDialog.present(null)
+            }
             Action { label: "−"; onRun: map.zoomLevel = Math.max(2, Math.round(map.zoomLevel)-1) }
             Action { label: "+"; onRun: map.zoomLevel = Math.min(19, Math.round(map.zoomLevel)+1) }
             Action { label: "Ricentra"; onRun: win.resetMap() }
+        }
+    }
+    Rectangle {
+        visible: win.picking
+        width: win.width; height: header.height; color: "#142238"
+        Text {
+            x: 14; anchors.verticalCenter: parent.verticalCenter
+            width: pickingTools.x - 24; wrapMode: Text.Wrap
+            text: "Sposta la mappa sotto il mirino"
+            color: "#e5f7ff"; font.pixelSize: 15; font.bold: true
+        }
+        Row {
+            id: pickingTools
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            Action { label: "−"; onRun: map.zoomLevel = Math.max(2, Math.round(map.zoomLevel)-1) }
+            Action { label: "+"; onRun: map.zoomLevel = Math.min(19, Math.round(map.zoomLevel)+1) }
+            Action { label: "Annulla"; onRun: win.cancelPick() }
+            Action {
+                objectName: "pickCenter"
+                label: "Avanti"; highlight: true; enabled: map.mapReady && map.center.isValid
+                onRun: { win.picking = false; positionDialog.present(map.center) }
+            }
         }
     }
     Rectangle {
@@ -417,6 +518,7 @@ Window {
     component Marker: MapQuickItem {
         id: pin
         required property int person
+        visible: !win.picking && (person === 0 ? !!win.pcPoint : !win.live)
         readonly property string nickname: win.people[person]
         readonly property bool chosen: person > 0 && win.chat === person
         z: chosen ? 2 : 1
@@ -438,13 +540,13 @@ Window {
                 color: pin.chosen ? "#88e8ff" : "#f0112034"
                 Text {
                     id: who; anchors.centerIn: parent
-                    text: pin.nickname; textFormat: Text.PlainText; width: Math.min(implicitWidth, 74); elide: Text.ElideRight
+                    text: pin.person === 0 ? "PC · locale" : pin.nickname; textFormat: Text.PlainText; width: Math.min(implicitWidth, 74); elide: Text.ElideRight
                     font.pixelSize: 13; font.weight: Font.DemiBold
                     color: pin.chosen ? "#102136" : "#ffffff"
                 }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: win.openChat(pin.person) }
+            TapHandler { onTapped: pin.person === 0 ? positionDialog.present(null) : win.openChat(pin.person) }
         }
     }
     Map {
@@ -476,15 +578,24 @@ Window {
         onMapReadyChanged: if (mapReady) console.log("Nivalis: Qt Location pronto. Piattaforma:", Qt.platform.pluginName)
         onErrorChanged: if (error !== Map.NoError) console.warn("Nivalis:", errorString)
         DragHandler { target: null; onTranslationChanged: delta => map.pan(-delta.x, -delta.y) }
-        Marker { person: win.markerOwner(0); coordinate: QtPositioning.coordinate(45.4713,9.1747) }
-        Marker { person: win.markerOwner(1); coordinate: QtPositioning.coordinate(45.4709,9.2018) }
-        Marker { person: win.markerOwner(2); coordinate: QtPositioning.coordinate(45.4616,9.1990) }
-        Marker { person: win.markerOwner(3); coordinate: QtPositioning.coordinate(45.4619,9.1785) }
+        Marker { person: win.markerOwner(0); coordinate: person === 0 ? (win.pcPoint || win.origin) : QtPositioning.coordinate(45.4713,9.1747) }
+        Marker { person: win.markerOwner(1); coordinate: person === 0 ? (win.pcPoint || win.origin) : QtPositioning.coordinate(45.4709,9.2018) }
+        Marker { person: win.markerOwner(2); coordinate: person === 0 ? (win.pcPoint || win.origin) : QtPositioning.coordinate(45.4616,9.1990) }
+        Marker { person: win.markerOwner(3); coordinate: person === 0 ? (win.pcPoint || win.origin) : QtPositioning.coordinate(45.4619,9.1785) }
+    }
+    Rectangle {
+        visible: win.picking
+        anchors.centerIn: map
+        width: 32; height: 32; radius: 16
+        color: "#bb142238"; border.color: "white"; border.width: 2
+        Rectangle { anchors.centerIn: parent; width: 20; height: 2; color: "#71d9ff" }
+        Rectangle { anchors.centerIn: parent; height: 20; width: 2; color: "#71d9ff" }
     }
     MouseArea {
         anchors.fill: map
         acceptedButtons: Qt.RightButton
         onClicked: event => {
+            if (win.picking) return
             mapMenu.location = map.toCoordinate(Qt.point(event.x, event.y), false)
             mapMenu.showAt(this, event.x, event.y)
         }
@@ -512,8 +623,13 @@ Window {
         color: "#1d3148"
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             color: win.writeError ? "#ffb9af" : "#c5daec"; font.pixelSize: 12
-            text: win.writeError ? "Errore di salvataggio" : map.error !== Map.NoError ? map.errorString : "Posizioni simulate" + (win.compact ? "" : "   ·   Zoom " + Number(map.zoomLevel.toFixed(2)))
+            text: win.writeError ? "Errore di salvataggio" : map.error !== Map.NoError ? map.errorString
+                  : win.picking ? "Scegli un punto"
+                  : (win.pcPoint ? win.pointInfo : "Posizione PC assente") +
+                    (win.live ? "" : (win.compact ? " · demo" : " · altri simulati")) +
+                    (win.width < 840 ? "" : "   ·   Zoom " + Number(map.zoomLevel.toFixed(2)))
             width: parent.width/2 - 48; elide: Text.ElideRight
         }
         Rectangle { anchors.centerIn: parent; width: 48; height: 4; radius: 2; color: split.containsMouse || split.pressed ? "#72dafa" : "#7995ac" }

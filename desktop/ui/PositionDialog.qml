@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import QtQuick
+import QtQuick.Controls.Basic as Basic
+import QtPositioning
+
+Basic.Popup {
+    id: dialog
+    objectName: "positionDialog"
+    required property var store
+    required property bool hasPoint
+    signal pick()
+    signal usePoint(var point, string label)
+    signal clearPoint()
+    property var candidate: null
+    required property string profileKey
+    required property string profileName
+    property string editingKey: ""
+    property string error: ""
+    property bool deleting: false
+    property bool firstPlace: false
+    property var saved: ({})
+    readonly property bool known: saved.latitude !== undefined
+
+    function present(point) {
+        editingKey = profileKey
+        saved = store.place(editingKey)
+        firstPlace = editingKey.length > 0 && !store.hasPlaces()
+        placeName.text = saved.label || (firstPlace ? "Casa" : "")
+        street.text = saved.address || ""
+        showPoint(point)
+    }
+    function showPoint(point) {
+        candidate = point
+        error = ""
+        deleting = false
+        open()
+    }
+    function choose(remember) {
+        if (editingKey !== profileKey || !candidate || !candidate.isValid) return
+        const title = placeName.text.trim() || "Manuale"
+        if (remember && !store.savePlace(editingKey, placeName.text, street.text,
+                                         candidate.latitude, candidate.longitude)) {
+            error = "Impossibile salvare il luogo."
+            return
+        }
+        usePoint(candidate, title)
+        close()
+    }
+    onClosed: {
+        placeName.clear()
+        street.clear()
+        saved = ({})
+        candidate = null
+    }
+
+    anchors.centerIn: parent
+    width: 454
+    height: panel.implicitHeight + 40
+    padding: 20
+    modal: true
+    focus: true
+    closePolicy: Basic.Popup.CloseOnEscape | Basic.Popup.CloseOnPressOutside
+    background: Rectangle { radius: 16; color: "#142238"; border.color: "#47617f" }
+    component Option: Basic.Button {
+        id: option
+        property bool primary: false
+        property bool danger: false
+        height: 39
+        width: panel.width
+        hoverEnabled: true
+        contentItem: Text {
+            text: option.text
+            color: !option.enabled ? "#a5b7cd" : option.primary ? "#102136" :
+                   option.danger ? "#ffb9af" : "#f1f8ff"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
+        }
+        background: Rectangle {
+            radius: 8
+            color: option.primary ? (option.hovered ? "#a6e9ff" : "#71d9ff") :
+                   (option.hovered && option.enabled ? "#365573" : "#20354d")
+            border.color: option.visualFocus ? "white" : "transparent"
+        }
+    }
+    component Field: Basic.TextField {
+        width: panel.width; height: 38
+        leftPadding: 11; rightPadding: 11
+        font.pixelSize: 14
+        color: "#f7fbff"; placeholderTextColor: "#abc1d5"
+        selectByMouse: true
+        background: Rectangle {
+            radius: 7; color: "#0f192a"
+            border.color: parent.activeFocus ? "#71d9ff" : "#47617f"
+        }
+    }
+    contentItem: Column {
+        id: panel
+        spacing: 9
+        Text {
+            text: dialog.deleting ? "Dimenticare questa rete?" :
+                  dialog.candidate ? "Conferma la posizione del PC" :
+                  dialog.known ? "Posizione del PC" :
+                  dialog.firstPlace ? "Questa è la rete di casa?" : "Dove si trova il PC?"
+            color: "#f7fbff"; font.pixelSize: 21; font.bold: true
+        }
+        Text {
+            width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+            text: dialog.profileKey ? "Profilo Wi-Fi  ·  " + dialog.profileName : "Modalità manuale"
+            color: "#71d9ff"; font.pixelSize: 14; font.bold: true
+        }
+        Text {
+            width: parent.width; wrapMode: Text.Wrap
+            text: dialog.deleting ? "Il luogo salvato per questa rete sarà eliminato e il punto verrà tolto dalla mappa." :
+                  dialog.candidate ? "Il punto resta sul PC. Per un hotspot usa «Solo per ora»." :
+                  dialog.known ? "Il punto è associato a questo profilo Wi-Fi e resta su questo PC." :
+                  dialog.profileKey ? "Scegli il punto sulla mappa. Potrai associarlo a questa rete Wi-Fi per ritrovarlo al prossimo accesso." :
+                  "Nessun profilo Wi-Fi riconosciuto. Puoi scegliere un punto per questa sessione."
+            color: "#c5daec"; font.pixelSize: 14; lineHeight: 1.15
+        }
+        Text {
+            visible: !dialog.deleting && !!dialog.candidate
+            text: dialog.candidate ? dialog.candidate.latitude.toFixed(5) + "   ·   " +
+                                     dialog.candidate.longitude.toFixed(5) : ""
+            color: "#c5daec"; font.pixelSize: 13
+        }
+        Field {
+            id: placeName
+            objectName: "placeName"
+            visible: !dialog.deleting && !!dialog.candidate
+            placeholderText: "Nome del luogo, ad esempio Vacanze"
+            Accessible.name: "Nome del luogo"
+            maximumLength: 36
+        }
+        Field {
+            id: street
+            objectName: "placeAddress"
+            visible: placeName.visible && dialog.profileKey.length > 0
+            placeholderText: "Indirizzo facoltativo · non sposta il punto"
+            Accessible.name: "Indirizzo facoltativo"
+            maximumLength: 160
+        }
+        Text {
+            visible: street.visible
+            text: "Se associ la rete, il luogo sarà salvato in chiaro sul PC."
+            color: "#b2c7dc"; font.pixelSize: 13
+        }
+        Option {
+            objectName: "pickPoint"
+            visible: !dialog.deleting && !dialog.candidate
+            primary: true
+            text: "Scegli sulla mappa"
+            onClicked: { dialog.close(); dialog.pick() }
+        }
+        Option {
+            objectName: "editPlace"
+            visible: !dialog.deleting && !dialog.candidate && dialog.known
+            text: "Modifica nome o indirizzo"
+            onClicked: dialog.showPoint(QtPositioning.coordinate(dialog.saved.latitude, dialog.saved.longitude))
+        }
+        Option {
+            objectName: "savePoint"
+            visible: !dialog.deleting && !!dialog.candidate && dialog.profileKey.length > 0
+            enabled: placeName.text.trim().length > 0
+            text: dialog.known ? "Aggiorna il luogo per questa rete" : "Associa a questa rete"
+            onClicked: dialog.choose(true)
+        }
+        Option {
+            objectName: "useOnce"
+            visible: !dialog.deleting && !!dialog.candidate
+            primary: true
+            text: "Solo per ora"
+            onClicked: dialog.choose(false)
+        }
+        Option {
+            objectName: "clearPosition"
+            visible: !dialog.deleting && !dialog.candidate && dialog.hasPoint
+            text: "Togli il punto per ora"
+            onClicked: { dialog.close(); dialog.clearPoint() }
+        }
+        Option {
+            objectName: "forgetNetwork"
+            visible: !dialog.candidate && dialog.known
+            text: dialog.deleting ? "Conferma eliminazione" : "Dimentica questa rete"
+            danger: true
+            onClicked: {
+                if (!dialog.deleting) { dialog.deleting = true; return }
+                if (dialog.editingKey !== dialog.profileKey || !dialog.store.forgetPlace(dialog.editingKey)) {
+                    dialog.error = "Impossibile eliminare il luogo."
+                    return
+                }
+                dialog.close()
+                dialog.clearPoint()
+            }
+        }
+        Text { visible: text.length > 0; text: dialog.error; font.pixelSize: 14; color: "#ffb9af" }
+        Option { text: dialog.candidate || dialog.deleting ? "Annulla" : "Chiudi"; onClicked: dialog.close() }
+    }
+}
