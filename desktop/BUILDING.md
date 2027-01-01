@@ -22,13 +22,21 @@ The PC marker defaults to the short system hostname read at startup, with “PC 
 
 ## Local PC position
 
-Use the “Posizione PC” button to select a point, or right-click the map and choose “Imposta qui la posizione del PC”. With the crosshair, pan and zoom before selecting “Avanti”. Enter a name and optionally an address. The address is a local note. The pin is set only by the map. “Solo per ora” sets a temporary point without modifying any stored association.
+Use the “Posizione PC” button to select a point, or right-click the map and choose “Imposta qui la posizione del PC”. With the crosshair, pan and zoom before selecting “Avanti”. Enter a name and optionally a local note. Editing the note does not move the pin. “Solo per ora” sets a temporary point without modifying any stored association.
 
 On Linux with NetworkManager, the application reads the primary Wi-Fi profile via the system D-Bus. On a new profile the dialog invites you to select a place. “Casa” is suggested until the first association is saved. “Associa a questa rete” stores the profile UUID, place name, optional address and coordinates in the current account's plain SQLite database. Later visits to that profile restore the point automatically. Use “Posizione PC” to update or forget the current association. Hiding a point is temporary. Forgetting the association removes the row from the database, without a secure erase guarantee.
 
 A network profile is a hint, not proof of physical location. Avoid saving mobile hotspots and profiles used at multiple sites. Recreating a profile can require a new association. With no recognized Wi-Fi profile, set a temporary point manually. Network changes outside NetworkManager may not be detected.
 
-This build does not use GeoClue, look up addresses or transmit locations to XMPP. OpenStreetMap tile requests can reveal the area being viewed. Use sample locations for testing.
+This build does not use GeoClue or transmit locations to XMPP. OpenStreetMap tile requests can reveal the area being viewed. Use sample locations for testing.
+
+## Optional online place search
+
+Select “Posizione PC” → “Cerca indirizzo”. Pressing “Cerca” or Enter submits the text to the public [Photon demo](https://github.com/komoot/photon) over HTTPS. The service receives the query and can see the client's IP address. Search is explicit and has no type-ahead requests. The search starts blank and never submits the local note, profile identifiers, map center or chat data. For sensitive locations use the manual map picker.
+
+Select a result, check the crosshair and pan to correct it if needed. Press “Avanti”, then “Solo per ora” to test a location without replacing an existing Wi-Fi association. Permanent changes require the separate association or update button. The suggested name comes from the chosen result. Edit it before saving. The search does not create a query history.
+
+The demo service is for very occasional lookups. Deploy a dedicated Photon instance for wider distribution. Search data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Tests use a simulated HTTP response and make no live requests.
 
 ## Desktop shortcuts
 

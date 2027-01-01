@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ChatSession.h"
 #include "NetworkProfile.h"
+#include "PlaceSearch.h"
+#include <QNetworkAccessManager>
 #include <memory>
 #include <QHostAddress>
 #include <QRegularExpression>
@@ -101,6 +103,9 @@ int main(int argc, char **argv)
         session = std::make_unique<ChatSession>(store, people, domain, host);
         initial.insert("session", QVariant::fromValue(session.get()));
     }
+    QNetworkAccessManager http;
+    PlaceSearch search(http);
+    initial.insert("placeSearch", QVariant::fromValue(&search));
     NetworkProfile network;
     initial.insert("network", QVariant::fromValue(&network));
     QQmlApplicationEngine engine;

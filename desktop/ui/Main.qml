@@ -11,6 +11,8 @@ Window {
     required property var people
     property bool testMode: false
     property var network: null
+    property var placeSearch: null
+    property string pickSuggestion: ""
     property var activeProfile: ({key: "", name: ""})
     property bool profileReady: false
     function applyProfile() {
@@ -22,6 +24,7 @@ Window {
         activeProfile = next
         if (unchanged) return
         picking = false
+        pickSuggestion = ""
         mapMenu.close()
         positionDialog.close()
         pcPoint = null
@@ -184,6 +187,7 @@ Window {
     property real beforeZoom
     function cancelPick() {
         picking = false
+        pickSuggestion = ""
         map.zoomLevel = beforeZoom
         map.center = beforePick
     }
@@ -367,13 +371,19 @@ Window {
         id: positionDialog
         parent: win.contentItem
         store: win.store
+        placeSearch: win.placeSearch
         profileKey: win.activeProfile.key
         profileName: win.activeProfile.name
         hasPoint: !!win.pcPoint
-        onPick: {
+        onPick: result => {
             win.beforePick = map.center
             win.beforeZoom = map.zoomLevel
             win.picking = true
+            win.pickSuggestion = result ? result.title : ""
+            if (result) {
+                map.zoomLevel = result.zoom
+                map.center = QtPositioning.coordinate(result.lat, result.lon)
+            }
         }
         onUsePoint: (point, label) => {
             win.pointInfo = label + " · " + Qt.formatTime(new Date(), "HH:mm")
@@ -430,7 +440,7 @@ Window {
         Text {
             x: 14; anchors.verticalCenter: parent.verticalCenter
             width: pickingTools.x - 24; wrapMode: Text.Wrap
-            text: "Sposta la mappa sotto il mirino"
+            text: win.pickSuggestion ? "Verifica il punto sotto il mirino" : "Sposta la mappa sotto il mirino"
             color: "#e5f7ff"; font.pixelSize: 15; font.bold: true
         }
         Row {
@@ -443,7 +453,11 @@ Window {
             Action {
                 objectName: "pickCenter"
                 label: "Avanti"; highlight: true; enabled: map.mapReady && map.center.isValid
-                onRun: { win.picking = false; positionDialog.present(map.center) }
+                onRun: {
+                    win.picking = false
+                    positionDialog.present(map.center, win.pickSuggestion)
+                    win.pickSuggestion = ""
+                }
             }
         }
     }

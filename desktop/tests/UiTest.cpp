@@ -10,6 +10,65 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 
+#include "PlaceSearch.h"
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QUrlQuery>
+#include <QTimer>
+#include <QGeoCoordinate>
+#include <cstring>
+
+class OfflineReply final : public QNetworkReply
+{
+public:
+    OfflineReply(const QNetworkRequest &request, const QByteArray &data, int status, QObject *parent)
+        : QNetworkReply(parent), payload(data)
+    {
+        setRequest(request);
+        setUrl(request.url());
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
+        open(QIODevice::ReadOnly);
+        QTimer::singleShot(0, this, [this] {
+            setFinished(true);
+            emit readyRead();
+            emit finished();
+        });
+    }
+    void abort() override { setFinished(true); }
+    qint64 bytesAvailable() const override
+    {
+        return payload.size() + QNetworkReply::bytesAvailable();
+    }
+protected:
+    qint64 readData(char *data, qint64 size) override
+    {
+        if (payload.isEmpty()) return -1;
+        const auto count = qMin<qint64>(size, payload.size());
+        std::memcpy(data, payload.constData(), count);
+        payload.remove(0, count);
+        return count;
+    }
+private:
+    QByteArray payload;
+};
+
+class OfflineNetwork final : public QNetworkAccessManager
+{
+public:
+    QList<QUrl> requests;
+    int status = 200;
+    QByteArray response = R"({"features":[
+        {"geometry":{"type":"Point","coordinates":[222,98]},"properties":{"name":"Invalid"}},
+        {"geometry":{"type":"Point","coordinates":[12.23,44.72]},
+         "properties":{"name":"Piazza di prova","city":"Comune di prova"}}]})";
+protected:
+    QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *) override
+    {
+        requests.append(request.url());
+        return new OfflineReply(request, response, status, this);
+    }
+};
+
 class TestNetwork : public QObject
 {
     Q_OBJECT
@@ -29,6 +88,34 @@ class UiTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void searchFailures()
+    {
+        OfflineNetwork http;
+        PlaceSearch search(http);
+        QSignalSpy finished(&search, &PlaceSearch::finished);
+        search.search("  ");
+        QCOMPARE(http.requests.size(), 0);
+        QCOMPARE(finished.size(), 1);
+        finished.clear();
+        search.search("Cancelled");
+        search.cancel();
+        http.response = R"({"features":[]})";
+        search.search("No results");
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(finished.first().first().toList().isEmpty());
+        QVERIFY(!finished.takeFirst().last().toString().isEmpty());
+        http.status = 400;
+        http.response = R"({"lang":[{"message":"Language is not supported."}]})";
+        search.search("Bad request");
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(finished.takeFirst().last().toString().contains("HTTP 400"));
+        http.status = 200;
+        http.response = "not json";
+        search.search("Malformed");
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(!finished.takeFirst().last().toString().isEmpty());
+    }
+
     void networkPlaces()
     {
         const QString home = "ace774ac-6c8c-4950-97cd-824c9998eac2";
@@ -39,9 +126,12 @@ private slots:
         QVERIFY(dir.isValid());
         LocalStore store;
         QVERIFY(store.open(":memory:", dir.filePath("device.ini")));
+        OfflineNetwork http;
+        PlaceSearch search(http);
         QQmlApplicationEngine engine;
         const QStringList people{"Io", "Irene", "Elia", "Marta"};
         engine.setInitialProperties({{"people",people},{"testMode",true},
+                                     {"placeSearch",QVariant::fromValue(&search)},
                                      {"network",QVariant::fromValue(&network)},
                                      {"store",QVariant::fromValue(&store)}});
         engine.load(QUrl("qrc:/ui/Main.qml"));
@@ -113,6 +203,52 @@ private slots:
         QTest::keyClick(w, Qt::Key_Escape);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QCOMPARE(store.deviceName(), "Zenbook");
+        // A search previews the place. Only the user's confirmation moves the pin.
+        press("positionButton");
+        press("startSearch");
+        auto query = w->findChild<QQuickItem *>("addressQuery");
+        auto matches = w->findChild<QQuickItem *>("addressResults");
+        auto map = w->findChild<QQuickItem *>("map");
+        QVERIFY(query && matches && map);
+        QTRY_VERIFY(query->isVisible());
+        QVERIFY(query->property("text").toString().isEmpty());
+        const auto before = w->property("pcPoint").value<QGeoCoordinate>();
+        QVERIFY(before.isValid());
+        const QString words = "Piazza A & B + 1, Città";
+        query->setProperty("text", words);
+        QCOMPARE(http.requests.size(), 0);
+        press("submitSearch");
+        QTRY_COMPARE(matches->property("count").toInt(), 1);
+        QCOMPARE(http.requests.size(), 1);
+        const auto url = http.requests.first();
+        QCOMPARE(url.scheme(), "https");
+        QCOMPARE(url.host(), "photon.komoot.io");
+        const QUrlQuery parameters(url);
+        QCOMPARE(parameters.queryItemValue("q", QUrl::FullyDecoded), words);
+        QCOMPARE(parameters.queryItemValue("limit"), "5");
+        QVERIFY(!parameters.hasQueryItem("lang"));
+        QCOMPARE(parameters.queryItems().size(), 2);
+        QTRY_VERIFY(matches->isVisible());
+        // Wait for the centered dialog to reflow around the result list.
+        press("addressResults");
+        QTRY_VERIFY(w->property("picking").toBool());
+        const QGeoCoordinate selected(44.72, 12.23);
+        QTRY_VERIFY(map->property("center").value<QGeoCoordinate>().distanceTo(selected) < 1);
+        QCOMPARE(w->property("pcPoint").value<QGeoCoordinate>(), before);
+        press("pickCenter");
+        QTRY_COMPARE(label->property("text").toString(), "Piazza di prova");
+        QVERIFY(street->property("text").toString().isEmpty());
+        press("useOnce");
+        QTRY_VERIFY(w->property("pcPoint").value<QGeoCoordinate>().distanceTo(selected) < 1);
+        QCOMPARE(store.place(home), homeBefore);
+        press("positionButton");
+        press("startSearch");
+        query->setProperty("text", "Altra località");
+        press("closePosition");
+        QCOMPARE(http.requests.size(), 1);
+        QTRY_VERIFY(!query->isVisible());
+        press("closePosition");
+        QTRY_VERIFY(!dialog->property("visible").toBool());
         // The old Wi-Fi disconnects before the hotspot becomes usable.
         network.select("");
         QTRY_VERIFY(!dialog->property("visible").toBool());
