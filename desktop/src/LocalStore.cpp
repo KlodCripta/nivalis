@@ -98,7 +98,8 @@ QVariantMap LocalStore::send(int thread, const QString &body)
 QVariantMap LocalStore::write(int thread, const QString &text, int sender, const QString &id,
                               const QString &state, qint64 time)
 {
-    if (!usable || !validThread(thread) || (sender && sender != thread) || id.isEmpty()
+    if (!usable || !validThread(thread) || !validThread(sender)
+        || (thread != 0 && sender != 0 && sender != thread) || id.isEmpty()
         || text.trimmed().isEmpty() || text.size() > 3000 || !db.transaction()) return {};
     QSqlQuery q(db);
     q.prepare("INSERT INTO messages(thread,body,sent_ms,sender,mid,status) VALUES(?,?,?,?,?,?) "
@@ -121,7 +122,7 @@ QVariantMap LocalStore::write(int thread, const QString &text, int sender, const
 bool LocalStore::mark(int thread, const QString &id, const QString &state)
 {
     QSqlQuery q(db);
-    q.prepare("UPDATE messages SET status=? WHERE thread=? AND sender=0 AND mid=? AND status!='Rifiutato'");
+    q.prepare("UPDATE messages SET status=? WHERE thread=? AND sender=0 AND mid=? AND status NOT IN ('Rifiutato','Confermato dal gruppo')");
     q.addBindValue(state);
     q.addBindValue(thread);
     q.addBindValue(id);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Lab 02: optional live XMPP chats, simulated map locations.
+// Lab 03: optional live XMPP chats, simulated map locations.
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtLocation
@@ -12,7 +12,7 @@ Window {
     property bool testMode: false
     property var session: null
     readonly property bool live: session !== null
-    readonly property bool canSend: !live || (session.online && chat > 0)
+    readonly property bool canSend: !live || (session.online && (chat > 0 || session.inFamily))
     property var unread: [0,0,0,0]
     function countUnread(i, n) {
         const updated = unread.slice()
@@ -47,7 +47,7 @@ Window {
     height: Math.min(live ? 836 : 786, Screen.desktopAvailableHeight - 80)
     minimumWidth: 510
     minimumHeight: live ? 522 : 470
-    title: "Nivalis  ·  Lab 02  ·  " + (live ? session.address : "Demo locale")
+    title: "Nivalis  ·  Lab 03  ·  " + (live ? session.address : "Demo locale")
     color: "#0f192a"
     readonly property var origin: QtPositioning.coordinate(45.4654, 9.1885)
     readonly property var names: ["Famiglia", people[1], people[2], people[3]]
@@ -61,7 +61,6 @@ Window {
     readonly property int usable: height - 202 - accountBar.height
     readonly property var threads: [family,directOne,directTwo,directThree]
     function loadHistory() {
-        if (live) chat = 1
         for (let i = 0; i < threads.length; ++i) {
             if (live) threads[i].clear()
             const saved = store.messages(i)
@@ -89,7 +88,7 @@ Window {
     readonly property bool compact: width < 670
     function last() { history.positionViewAtEnd() }
     function openChat(i) {
-        if (i < 0 || i >= threads.length || (live && i === 0)) return
+        if (i < 0 || i >= threads.length) return
         if (!flushDraft()) return
         chat = i
         countUnread(i, 0)
@@ -411,7 +410,7 @@ Window {
                     color: pin.chosen ? "#102136" : "#ffffff"
                 }
             }
-            HoverHandler { cursorShape: win.live && !pin.person ? Qt.ArrowCursor : Qt.PointingHandCursor }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: win.openChat(pin.person) }
         }
     }
@@ -519,8 +518,7 @@ Window {
                     required property int index
                     required property string modelData
                     property bool current: win.chat === index
-                    visible: !win.live || index > 0
-                    height: tabs.height; width: tabs.width / (win.live ? 3 : 4)
+                    height: tabs.height; width: tabs.width / 4
                     activeFocusOnTab: true
                     color: hit.containsMouse || activeFocus ? "#263d55" : current ? "#1c324b" : "transparent"
                     Accessible.name: modelData
@@ -539,10 +537,25 @@ Window {
             }
         }
     }
+    Rectangle {
+        id: familyBar
+        objectName: "familyBar"
+        width: win.width
+        anchors.top: tabs.bottom
+        visible: win.live && win.chat === 0 && win.session.online
+        height: visible ? 28 : 0
+        color: win.live && win.session.inFamily ? "#122e36" : "#332b25"
+        Text {
+            anchors.centerIn: parent
+            font.pixelSize: 13
+            color: win.live && win.session.inFamily ? "#83e9c6" : "#ffe1aa"
+            text: win.live ? win.session.familyStatus : ""
+        }
+    }
     ListView {
         id: history
         objectName: "history"
-        anchors.top: tabs.bottom; anchors.bottom: composer.top
+        anchors.top: familyBar.bottom; anchors.bottom: composer.top
         width: win.width
         clip: true
         spacing: 8
@@ -601,10 +614,11 @@ Window {
     }
     Text {
         anchors.centerIn: history
-        visible: win.live && history.count === 0
+        visible: win.live && history.count === 0 && (!win.session.online || win.canSend)
         color: "#abbed3"; font.pixelSize: 15
-        text: win.canSend ? "Inizia la conversazione con " + win.names[win.chat]
-                          : "Accedi per scambiare messaggi"
+        text: !win.canSend ? "Accedi per scambiare messaggi"
+              : win.chat === 0 ? "Scrivi il primo messaggio alla famiglia"
+              : "Inizia la conversazione con " + win.names[win.chat]
     }
     Rectangle {
         id: composer
@@ -618,7 +632,8 @@ Window {
             Text {
                 x: 14; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: win.chat ? "Scrivi a " + win.names[win.chat] + "…" : "Scrivi alla famiglia…"
+                text: win.chat ? "Scrivi a " + win.names[win.chat] + "…"
+                      : win.live && !win.canSend ? "Bozza per la famiglia…" : "Scrivi alla famiglia…"
                 visible: !input.text.length; color: "#a6bad2"; font.pixelSize: 15
             }
             TextInput {

@@ -78,7 +78,7 @@ int main(int argc, char **argv)
         QJsonDocument(QJsonArray::fromStringList(people)).toJson(QJsonDocument::Compact) + domain.toUtf8(),
         QCryptographicHash::Sha256).toHex();
     const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    const QDir dir(base + (live ? "/xmpp-lab02/" : "/demo-lab02/") + QString::fromLatin1(key));
+    const QDir dir(base + (live ? "/xmpp-lab03/" : "/demo-lab03/") + QString::fromLatin1(key));
     if (base.isEmpty() || !QDir().mkpath(dir.path())) {
         qCritical("Impossibile creare la cartella del profilo.");
         return 2;

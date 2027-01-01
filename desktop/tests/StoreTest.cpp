@@ -25,6 +25,27 @@ private slots:
         QVERIFY(!s.mark(1, "abc", "Inviato"));
         QCOMPARE(s.messages(1).last().toMap()["status"].toString(), QString("Rifiutato"));
     }
+    void familyHistory()
+    {
+        LocalStore s;
+        QVERIFY(s.open(":memory:"));
+        QVERIFY(s.saveDraft(0, "Ancora da finire"));
+        for (int sender = 1; sender <= 3; ++sender) {
+            QVERIFY(s.write(0, "Ciao", sender, "same-id", "", 100).contains("body"));
+            QVERIFY(s.write(0, "Ciao", sender, "same-id", "", 100).value("duplicate").toBool());
+        }
+        QCOMPARE(s.messages(0).size(), 3);
+        QCOMPARE(s.draft(0), QString("Ancora da finire"));
+        QVERIFY(s.messages(1).isEmpty());
+        QVERIFY(s.write(0, "No", -1, "bad", "", 101).isEmpty());
+        QVERIFY(s.write(0, "No", 4, "bad", "", 101).isEmpty());
+        QVERIFY(s.write(0, "Risposta", 0, "same-id", "In corso", 102).contains("body"));
+        QVERIFY(s.mark(0, "same-id", "Confermato dal gruppo"));
+        QVERIFY(!s.mark(0, "same-id", "Invio incerto"));
+        QVERIFY(s.draft(0).isEmpty());
+        QCOMPARE(s.messages(0).size(), 4);
+        QCOMPARE(s.messages(0).last().toMap()["status"].toString(), QString("Confermato dal gruppo"));
+    }
     void reopen()
     {
         QTemporaryDir dir;

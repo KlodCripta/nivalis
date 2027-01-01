@@ -62,8 +62,22 @@ private slots:
         auto input = w->findChild<QQuickItem *>("input");
         auto password = w->findChild<QQuickItem *>("passwordInput");
         QVERIFY(history && input && password && password->isVisible());
-        QCOMPARE(w->property("chat").toInt(), 1);
+        QCOMPARE(w->property("chat").toInt(), 0);
         QCOMPARE(history->property("count").toInt(), 0);
+        QVERIFY(!session.inFamily());
+        QVERIFY(!w->property("canSend").toBool());
+        QVERIFY(!session.submit(0, "Offline"));
+        input->forceActiveFocus();
+        input->setProperty("text", "Gruppo offline");
+        QTest::keyClick(w, Qt::Key_Return);
+        QVERIFY(store.messages(0).isEmpty());
+        auto map = w->findChild<QQuickItem *>("map");
+        QVERIFY(map);
+        QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier,
+                          QPoint(w->width() * 3 / 8, qRound(map->y() + map->height()) + 50));
+        QTRY_COMPARE(w->property("chat").toInt(), 1);
+        QCOMPARE(store.draft(0), QString("Gruppo offline"));
+        QVERIFY(input->property("text").toString().isEmpty());
         QVERIFY(!session.submit(1,"Offline"));
         input->forceActiveFocus();
         input->setProperty("text", "Solo bozza");

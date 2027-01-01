@@ -12,11 +12,15 @@ class ChatSession final : public QObject
     Q_PROPERTY(bool online READ online NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(bool inFamily READ inFamily NOTIFY familyChanged)
+    Q_PROPERTY(QString familyStatus READ familyStatus NOTIFY familyChanged)
     Q_PROPERTY(QString address READ address CONSTANT)
 public:
     ChatSession(LocalStore &store, QStringList users, QString domain, QString host);
     ~ChatSession() override;
     bool online() const { return connected; }
+    bool inFamily() const { return connected && joined; }
+    QString familyStatus() const { return roomNotice; }
     bool busy() const { return connecting; }
     QString status() const { return notice; }
     QString address() const { return jid(0); }
@@ -26,6 +30,7 @@ public:
 
 signals:
     void changed();
+    void familyChanged();
     void appended(int thread, const QVariantMap &record);
     void progress(int thread, const QString &id, const QString &state);
 
@@ -34,7 +39,14 @@ private:
     const QStringList users;
     const QString domain, host;
     QXmppClient client;
-    QTimer timeout;
+    QTimer timeout, joinTimer;
+    bool joined = false;
+    QString roomNotice = "Disconnesso";
+    QString roomJid() const { return "famiglia@conference." + domain; }
+    void joinFamily();
+    void familyState(bool ready, const QString &label);
+    void presence(const QXmppPresence &stanza);
+    void receiveFamily(const QXmppMessage &msg);
     bool connected = false, connecting = false;
     QString notice = "Disconnesso";
     QString jid(int i) const { return users.at(i) + "@" + domain; }
