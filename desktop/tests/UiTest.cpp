@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ChatSession.h"
 #include "LocalStore.h"
+#include <QDateTime>
+#include <QLocale>
 #include <QTemporaryDir>
 #include <QQuickWindow>
 #include <QQuickItem>
@@ -86,6 +88,54 @@ private slots:
         QVERIFY(w->close());
         QCOMPARE(store.draft(1), QString("Solo bozza"));
     }
+    void datesAndReceipts()
+    {
+        LocalStore store;
+        QVERIFY(store.open(":memory:"));
+        const QStringList people{"test1", "test2", "test3", "test4"};
+        ChatSession session(store, people, "example.invalid", "127.0.0.1");
+        const auto day = QDate::currentDate();
+        const auto earlier = QDateTime(day.addDays(-1), QTime(23, 58)).toMSecsSinceEpoch();
+        const auto later = QDateTime(day, QTime(0, 1)).toMSecsSinceEpoch();
+        QVERIFY(store.write(1, "Ieri sera", 1, "a", "", earlier).contains("body"));
+        QVERIFY(store.write(1, "Stamattina", 0, "b", "Ricevuto dal server", later).contains("body"));
+        QVERIFY(store.write(1, "Ancora oggi", 1, "c", "", later + 1000).contains("body"));
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"people",people},{"testMode",true},
+                                     {"store",QVariant::fromValue(&store)},
+                                     {"session",QVariant::fromValue(&session)}});
+        engine.load(QUrl("qrc:/ui/Main.qml"));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto w = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(w);
+        w->resize(760, 1160);
+        auto history = w->findChild<QQuickItem *>("history");
+        QVERIFY(history);
+        QVERIFY(QMetaObject::invokeMethod(w, "openChat", Q_ARG(QVariant, QVariant(1))));
+        const auto labels = [history](const QString &name) {
+            QStringList result;
+            auto list = history->childItems();
+            while (!list.isEmpty()) {
+                auto item = list.takeFirst();
+                if (item->isVisible() && item->objectName() == name)
+                    result.append(item->property("text").toString());
+                list.append(item->childItems());
+            }
+            return result;
+        };
+        QTRY_COMPARE(labels("dateSeparator").size(), 2);
+        QVERIFY(labels("dateSeparator").contains("Ieri"));
+        QVERIFY(labels("dateSeparator").contains("Oggi"));
+        QTRY_COMPARE(labels("deliveryMark"), QStringList{"✓"});
+        session.progress(1, "b", "Consegnato");
+        QTRY_COMPARE(labels("deliveryMark"), QStringList{"✓✓"});
+        w->setProperty("today", day.addDays(1).toString(Qt::ISODate));
+        const auto full = QLocale("it_IT").toString(day.addDays(-1), "d MMMM yyyy");
+        QTRY_VERIFY(labels("dateSeparator").contains(full));
+        QVERIFY(labels("dateSeparator").contains("Ieri"));
+        QVERIFY(w->close());
+    }
+
     void sendAndReopen()
     {
         QTemporaryDir dir;

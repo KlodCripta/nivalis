@@ -50,7 +50,7 @@ QVariantList LocalStore::messages(int thread)
     QVariantList result;
     if (!usable || !validThread(thread)) return result;
     QSqlQuery q(db);
-    q.prepare("SELECT body, sent_ms, sender, mid, status FROM messages WHERE thread=? ORDER BY id");
+    q.prepare("SELECT body, sent_ms, sender, mid, status FROM messages WHERE thread=? ORDER BY sent_ms,id");
     q.addBindValue(thread);
     if (!q.exec()) { usable = false; return result; }
     while (q.next())
@@ -121,8 +121,11 @@ QVariantMap LocalStore::write(int thread, const QString &text, int sender, const
 
 bool LocalStore::mark(int thread, const QString &id, const QString &state)
 {
+    if (!validThread(thread) || id.isEmpty() || (thread == 0 && state == "Consegnato")) return false;
     QSqlQuery q(db);
-    q.prepare("UPDATE messages SET status=? WHERE thread=? AND sender=0 AND mid=? AND status NOT IN ('Rifiutato','Confermato dal gruppo')");
+    // A late stream acknowledgement must never downgrade a delivery receipt.
+    q.prepare("UPDATE messages SET status=? WHERE thread=? AND sender=0 AND mid=? "
+              "AND status NOT IN ('Rifiutato','Confermato dal gruppo','Consegnato')");
     q.addBindValue(state);
     q.addBindValue(thread);
     q.addBindValue(id);
@@ -131,6 +134,5 @@ bool LocalStore::mark(int thread, const QString &id, const QString &state)
 
 QString LocalStore::formatStamp(qint64 ms) const
 {
-    const auto dt = QDateTime::fromMSecsSinceEpoch(ms);
-    return dt.toString(dt.date() == QDate::currentDate() ? "HH:mm" : "dd/MM/yyyy HH:mm");
+    return QDateTime::fromMSecsSinceEpoch(ms).toString("HH:mm");
 }

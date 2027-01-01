@@ -46,6 +46,34 @@ private slots:
         QCOMPARE(s.messages(0).size(), 4);
         QCOMPARE(s.messages(0).last().toMap()["status"].toString(), QString("Confermato dal gruppo"));
     }
+    void deliveryState()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto db = dir.filePath("receipts.sqlite");
+        {
+            LocalStore s;
+            QVERIFY(s.open(db));
+            QVERIFY(s.write(1, "Primo", 0, "a", "In corso", 200).contains("body"));
+            QVERIFY(s.write(1, "Prima", 1, "a", "", 100).contains("body"));
+            QVERIFY(s.write(0, "Gruppo", 0, "a", "In corso", 100).contains("body"));
+            QVERIFY(!s.mark(0, "a", "Consegnato"));
+            QVERIFY(!s.mark(2, "a", "Consegnato"));
+            QVERIFY(!s.mark(1, "altro", "Consegnato"));
+            QVERIFY(s.mark(1, "a", "Consegnato"));
+            QVERIFY(!s.mark(1, "a", "Ricevuto dal server"));
+            QVERIFY(!s.mark(1, "a", "Invio incerto"));
+            QVERIFY(!s.mark(1, "a", "Consegnato"));
+        }
+        LocalStore reopened;
+        QVERIFY(reopened.open(db));
+        const auto rows = reopened.messages(1);
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first().toMap()["body"].toString(), QString("Prima"));
+        QCOMPARE(rows.first().toMap()["status"].toString(), QString(""));
+        QCOMPARE(rows.last().toMap()["status"].toString(), QString("Consegnato"));
+    }
+
     void reopen()
     {
         QTemporaryDir dir;

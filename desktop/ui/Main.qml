@@ -35,7 +35,7 @@ Window {
             for (let j = rows.count - 1; j >= 0; --j) {
                 const row = rows.get(j)
                 if (row.mid === mid && row.sender === 0) {
-                    rows.setProperty(j, "stamp", win.store.formatStamp(row.epoch) + "  ·  " + status)
+                    rows.setProperty(j, "delivery", status)
                     break
                 }
             }
@@ -72,11 +72,44 @@ Window {
         else input.forceActiveFocus()
         Qt.callLater(win.last)
     }
+    function dayKey(date) {
+        return Qt.formatDate(date, "yyyy-MM-dd")
+    }
+    property string today: dayKey(new Date())
+    onActiveChanged: if (active) today = dayKey(new Date())
+    Timer {
+        interval: 30000
+        running: win.visible
+        repeat: true
+        onTriggered: win.today = win.dayKey(new Date())
+    }
+    function dayLabel(key, current) {
+        if (!key || key === "demo") return "Esempio"
+        if (key === current) return "Oggi"
+        const parts = key.split("-").map(Number)
+        const day = new Date(parts[0], parts[1] - 1, parts[2], 12)
+        const next = new Date(parts[0], parts[1] - 1, parts[2] + 1, 12)
+        if (dayKey(next) === current) return "Ieri"
+        return day.toLocaleDateString(Qt.locale("it_IT"), "d MMMM yyyy")
+    }
+    function deliveryMark(state) {
+        switch (state) {
+        case "In corso": return "◷"
+        case "Rifiutato": case "Invio incerto": return "!"
+        case "Consegnato": return "✓✓"
+        case "Inviato": case "Ricevuto dal server": case "Confermato dal gruppo": return "✓"
+        default: return ""
+        }
+    }
     function appendLocal(i, record) {
-        const suffix = record.status ? "  ·  " + record.status : ""
-        threads[i].append({sender: record.sender, body: record.body,
-                           stamp: store.formatStamp(record.time) + suffix,
-                           mid: record.mid, epoch: Number(record.time)})
+        const rows = threads[i]
+        const ms = Number(record.time)
+        let at = rows.count
+        // Delayed messages can arrive after newer messages on reconnect.
+        while (at > 0 && rows.get(at - 1).epoch > ms) --at
+        rows.insert(at, {sender: record.sender, body: record.body,
+                         stamp: store.formatStamp(ms), delivery: record.status || "",
+                         day: dayKey(new Date(ms)), mid: record.mid, epoch: ms})
     }
     function flushDraft() {
         writeError = !store.saveDraft(chat, input.text)
@@ -119,23 +152,23 @@ Window {
     }
     ListModel {
         id: family
-        ListElement { sender: 1; body: "Ci troviamo al parco?"; stamp: "16:20" }
-        ListElement { sender: 3; body: "Sto uscendo, vi raggiungo."; stamp: "16:21" }
-        ListElement { sender: 0; body: "Va bene, a tra poco!"; stamp: "16:22" }
+        ListElement { day: "demo"; delivery: ""; sender: 1; body: "Ci troviamo al parco?"; stamp: "16:20" }
+        ListElement { day: "demo"; delivery: ""; sender: 3; body: "Sto uscendo, vi raggiungo."; stamp: "16:21" }
+        ListElement { day: "demo"; delivery: ""; sender: 0; body: "Va bene, a tra poco!"; stamp: "16:22" }
     }
     ListModel {
         id: directOne
-        ListElement { sender: 1; body: "Passi a prendere il pane?"; stamp: "16:12" }
-        ListElement { sender: 0; body: "Certo!"; stamp: "16:14" }
+        ListElement { day: "demo"; delivery: ""; sender: 1; body: "Passi a prendere il pane?"; stamp: "16:12" }
+        ListElement { day: "demo"; delivery: ""; sender: 0; body: "Certo!"; stamp: "16:14" }
     }
     ListModel {
         id: directTwo
-        ListElement { sender: 2; body: "Porti il pallone?"; stamp: "16:17" }
+        ListElement { day: "demo"; delivery: ""; sender: 2; body: "Porti il pallone?"; stamp: "16:17" }
     }
     ListModel {
         id: directThree
-        ListElement { sender: 3; body: "Sabato vado in centro."; stamp: "15:45" }
-        ListElement { sender: 0; body: "A che ora parti?"; stamp: "15:51" }
+        ListElement { day: "demo"; delivery: ""; sender: 3; body: "Sabato vado in centro."; stamp: "15:45" }
+        ListElement { day: "demo"; delivery: ""; sender: 0; body: "A che ora parti?"; stamp: "15:51" }
     }
 
     // Keep popups in the window, including on Wayland.
@@ -563,11 +596,39 @@ Window {
         footer: Item { width: 1; height: 12 }
         boundsBehavior: Flickable.StopAtBounds
         model: win.threads[win.chat]
+        section.property: "day"
+        section.criteria: ViewSection.FullString
+        section.delegate: Item {
+            required property string section
+            width: history.width
+            height: 34
+            Rectangle {
+                height: 1; color: "#2b425b"
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left; anchors.leftMargin: 20
+                anchors.right: dayText.left; anchors.rightMargin: 14
+            }
+            Text {
+                id: dayText
+                objectName: "dateSeparator"
+                anchors.centerIn: parent
+                text: win.dayLabel(parent.section, win.today)
+                font.pixelSize: 13; font.weight: Font.DemiBold
+                color: "#a9c5df"
+            }
+            Rectangle {
+                height: 1; color: "#2b425b"
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: dayText.right; anchors.leftMargin: 14
+                anchors.right: parent.right; anchors.rightMargin: 20
+            }
+        }
         delegate: Item {
             id: line
             required property int sender
             required property string body
             required property string stamp
+            required property string delivery
             readonly property bool mine: sender === 0
             width: history.width; height: bubble.height
             Rectangle {
@@ -584,7 +645,24 @@ Window {
                         font.pixelSize: 13; font.weight: Font.DemiBold
                         color: win.colors[line.sender]
                     }
-                    Text { text: line.stamp; font.pixelSize: 12; color: line.mine ? "#d9efff" : "#acbed7" }
+                    Text { text: line.stamp; font.pixelSize: 13; color: line.mine ? "#d9efff" : "#acbed7" }
+                    Text {
+                        objectName: "deliveryMark"
+                        text: win.deliveryMark(line.delivery)
+                        visible: line.mine && text.length > 0
+                        color: text === "!" ? "#ffddad" : text === "✓✓" ? "#8ff9d1" : "#e2f2ff"
+                        font.pixelSize: 14
+                        font.bold: true
+                        font.letterSpacing: text === "✓✓" ? -2 : 0
+                        Accessible.name: line.delivery
+                        HoverHandler { id: markHover }
+                        Basic.ToolTip.visible: markHover.hovered
+                        Basic.ToolTip.delay: 250
+                        Basic.ToolTip.text: line.delivery === "Consegnato"
+                            ? "Consegna confermata dal dispositivo del destinatario"
+                            : line.delivery === "Confermato dal gruppo"
+                            ? "Confermato dalla stanza Famiglia" : line.delivery
+                    }
                 }
                 TextEdit {
                     readOnly: true

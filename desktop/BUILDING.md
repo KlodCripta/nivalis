@@ -29,9 +29,17 @@ Provision test1 through test4 on an XMPP server with STARTTLS and a certificate 
 ./build/nivalis --account test2 --domain xmpp.example.org --host 192.0.2.10
 ```
 
-Enter the password in the app. Each window starts on the Famiglia tab. Wait for “Nel gruppo”, send a short message and reply from a different account. Confirm that each window shows one copy per message. “Confermato dal gruppo” indicates an echo from the room. Individual read receipts are unavailable. Try a direct message in the adjacent tab and verify that the group does not receive it. Check that test4 receives a membership error and can still use direct chats.
+Enter the password in the app. Each window starts on the Famiglia tab. Wait for “Nel gruppo”, send a short message and reply from a different account. Confirm that each window shows one copy per message. A single check in Famiglia means the room echoed the message. It does not confirm delivery to each member. Try a direct message in the adjacent tab and verify that the group does not receive it. Check that test4 receives a membership error and can still use direct chats.
 
 The room uses the account name as a nickname. This lab maps only the four known nicknames to profile labels. A nickname alone cannot verify the sender's account. Use controlled test accounts only. Prosody enforces room membership. The client handles recent room history supplied on join, deduplicating by sender and message ID. Full MAM synchronization, attachments, automatic retries and GPS are outside this build. A pending message may have reached the server. Check before resending.
+
+## Timestamps and delivery
+
+The conversation uses local calendar dates. Today and yesterday appear as “Oggi” and “Ieri”. Older days show the full date. Each bubble retains its local time. Delayed messages use the XMPP delay timestamp when available.
+
+Hover over a status icon for details. In direct chats ✓ means the message was sent, and ✓✓ means the recipient's client sent a delivery receipt ([XEP-0184](https://xmpp.org/extensions/xep-0184.html)). A receipt does not indicate that a person read the message. A message can remain at ✓ if the peer does not send a receipt or the receipt is lost. No read markers are sent. The clock marks a pending send and ! indicates a rejected or uncertain send. Verify before retrying.
+
+For a live check, keep test1 connected, disconnect test2 and send a new direct message from test1. Verify that only one check appears until test2 reconnects. With both clients running this build, expect two checks once test2 stores the message. Reopen test1 and check that the status persisted. Earlier messages retain their recorded states.
 
 ## Local data
 

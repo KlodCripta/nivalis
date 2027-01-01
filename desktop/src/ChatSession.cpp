@@ -103,6 +103,8 @@ bool ChatSession::submit(int thread, const QString &body)
     emit appended(thread, row);
     QXmppMessage stanza;
     stanza.setType(thread == 0 ? QXmppMessage::GroupChat : QXmppMessage::Chat);
+    // XEP-0184 only applies to direct chats here. A room echo has separate semantics.
+    if (thread > 0) stanza.setReceiptRequested(true);
     stanza.setId(id);
     stanza.setTo(thread == 0 ? roomJid() : jid(thread));
     stanza.setBody(body.trimmed());
@@ -135,14 +137,30 @@ void ChatSession::receive(const QXmppMessage &msg)
         if (!msg.id().isEmpty()) mark(thread, msg.id(), "Rifiutato");
         return;
     }
-    if ((msg.type() != QXmppMessage::Chat && msg.type() != QXmppMessage::Normal)
-        || msg.body().trimmed().isEmpty() || msg.body().size() > 3000) return;
+    if (msg.type() != QXmppMessage::Chat && msg.type() != QXmppMessage::Normal) return;
+    if (!msg.receiptId().isEmpty()) {
+        // Match both the sender's bare JID (thread) and our outgoing message ID.
+        mark(thread, msg.receiptId(), "Consegnato");
+        return;
+    }
+    if (msg.body().trimmed().isEmpty() || msg.body().size() > 3000) return;
     const auto stamp = msg.stamp().isValid() ? msg.stamp().toMSecsSinceEpoch()
                                              : QDateTime::currentMSecsSinceEpoch();
     const auto id = msg.id().isEmpty() ? QUuid::createUuid().toString() : msg.id();
     const auto row = store.write(thread, msg.body(), thread, id, "", stamp);
+    if (row.isEmpty()) {
+        update(connected, connecting, "Errore archivio");
+        return;
+    }
     if (row.contains("body")) emit appended(thread, row);
-    else if (row.isEmpty()) update(connected, connecting, "Errore archivio");
+    // Acknowledge only stored messages (including redeliveries) from known peers.
+    if (msg.isReceiptRequested() && !msg.id().isEmpty()) {
+        QXmppMessage receipt;
+        receipt.setType(msg.type());
+        receipt.setTo(msg.from());
+        receipt.setReceiptId(msg.id());
+        client.send(std::move(receipt));
+    }
 }
 
 void ChatSession::familyState(bool ready, const QString &label)
