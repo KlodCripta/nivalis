@@ -633,20 +633,33 @@ Window {
             width: history.width; height: bubble.height
             Rectangle {
                 id: bubble
-                width: Math.min(line.width*0.77, Math.max(msg.implicitWidth, info.implicitWidth)+28)
-                height: msg.height + (info.visible ? 42 : 22)
+                width: Math.min(line.width * 0.77, 28 + Math.max(msg.implicitWidth,
+                                author.visible ? author.implicitWidth : 0, info.implicitWidth))
+                height: msg.y + msg.height + 3 + info.implicitHeight + 7
                 x: line.mine ? line.width-width-18 : 18
                 color: line.mine ? "#19599e" : "#25364e"; radius: 13
+                Text {
+                    id: author
+                    visible: !line.mine
+                    x: 14; y: 8
+                    width: parent.width - 28
+                    elide: Text.ElideRight
+                    text: win.names[line.sender]; textFormat: Text.PlainText
+                    font.pixelSize: 13; font.weight: Font.DemiBold
+                    color: win.colors[line.sender]
+                }
                 Row {
-                    id: info; x: 14; y: 8; spacing: 9
+                    id: info
+                    anchors.right: parent.right; anchors.rightMargin: 12
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 7
+                    spacing: 5
                     Text {
-                        visible: !line.mine
-                        text: win.names[line.sender]; textFormat: Text.PlainText
-                        font.pixelSize: 13; font.weight: Font.DemiBold
-                        color: win.colors[line.sender]
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: line.stamp; font.pixelSize: 12
+                        color: line.mine ? "#d9efff" : "#acbed7"
                     }
-                    Text { text: line.stamp; font.pixelSize: 13; color: line.mine ? "#d9efff" : "#acbed7" }
                     Text {
+                        anchors.verticalCenter: parent.verticalCenter
                         objectName: "deliveryMark"
                         text: win.deliveryMark(line.delivery)
                         visible: line.mine && text.length > 0
@@ -671,7 +684,9 @@ Window {
                     selectByKeyboard: true
                     selectionColor: "#71d9ff"
                     selectedTextColor: "#102136"
-                    id: msg; x: 14; y: 30; width: parent.width-28
+                    id: msg
+                    x: 14; y: author.visible ? author.y + author.height + 4 : 9
+                    width: parent.width - 28
                     text: line.body; textFormat: TextEdit.PlainText
                     color: "#f5f8ff"; font.pixelSize: 16
                     wrapMode: TextEdit.Wrap
