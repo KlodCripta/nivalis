@@ -11,10 +11,38 @@
 #include <utility>
 #include <variant>
 
+namespace {
+struct Occupant {
+    bool affiliated;
+    QString bareJid;
+};
+
+Occupant occupant(const QXmppPresence &p)
+{
+#if QXMPP_VERSION >= QT_VERSION_CHECK(1, 16, 0)
+    const auto item = p.mucParticipantItem();
+    using A = QXmpp::Muc::Affiliation;
+    const auto affiliation = item.affiliation();
+    const bool allowed = affiliation == A::Member || affiliation == A::Admin || affiliation == A::Owner;
+#else
+    const auto item = p.mucItem();
+    const auto affiliation = item.affiliation();
+    const bool allowed = affiliation == QXmppMucItem::MemberAffiliation
+                      || affiliation == QXmppMucItem::AdminAffiliation
+                      || affiliation == QXmppMucItem::OwnerAffiliation;
+#endif
+    return {allowed, item.jid().section('/', 0, 0).toLower()};
+}
+}
+
 ChatSession::ChatSession(LocalStore &s, QStringList names, QString server, QString endpoint)
     : store(s), users(std::move(names)), domain(std::move(server)), host(std::move(endpoint))
 {
     if (client.logger()) client.logger()->setLoggingType(QXmppLogger::NoLogging);
+    heartbeat.setInterval(60000);
+    connect(&heartbeat, &QTimer::timeout, this, &ChatSession::publishPoint);
+    expiry.setInterval(3000);
+    connect(&expiry, &QTimer::timeout, this, &ChatSession::expirePoints);
     joinTimer.setSingleShot(true);
     connect(&joinTimer, &QTimer::timeout, this, [this] {
         familyState(false, "Tempo scaduto. Riconnettiti");
@@ -167,6 +195,17 @@ void ChatSession::familyState(bool ready, const QString &label)
 {
     joinTimer.stop();
     joined = ready;
+    if (!ready) {
+        member = false;
+        heartbeat.stop();
+        expiry.stop();
+        ++generation;
+        localPoint.reset();
+        pointError.clear();
+        remote.clear();
+        emit sharingChanged();
+    }
+    emit pointsChanged();
     roomNotice = label;
     emit familyChanged();
 }
@@ -204,11 +243,23 @@ void ChatSession::presence(const QXmppPresence &p)
         }
         return;
     }
-    // XEP-0045 status 110 identifies our own presence, even if other members arrive first.
-    if (!p.mucStatusCodes().contains(110)) return;
+    if (!inFamily() && !joinTimer.isActive()) return;
+    if (!p.mucStatusCodes().contains(110)) {
+        // Existing occupants arrive before our own join confirmation.
+        if (users.indexOf(nick) > 0) readPoint(p, nick);
+        if (p.type() == QXmppPresence::Error && sharing()
+            && (nick.isEmpty() || nick == users.first())) failPoint();
+        return;
+    }
     if (p.type() == QXmppPresence::Unavailable) {
         familyState(false, "Accesso terminato");
     } else if (p.type() == QXmppPresence::Available && nick == users.first()) {
+        member = occupant(p).affiliated;
+        if (!member) {
+            stopSharing();
+            familyState(false, "Appartenenza al gruppo non confermata");
+            return;
+        }
         familyState(true, "Nel gruppo");
     }
 }
@@ -235,4 +286,84 @@ void ChatSession::receiveFamily(const QXmppMessage &msg)
     const auto row = store.write(0, msg.body(), sender, id, "", stamp);
     if (row.contains("body")) emit appended(0, row);
     else if (row.isEmpty()) update(connected, connecting, "Errore archivio");
+}
+
+bool ChatSession::sharePoint(double latitude, double longitude)
+{
+    RoomPoint point{latitude, longitude, QDateTime::currentMSecsSinceEpoch()};
+    if (!member || !inFamily() || !client.isAuthenticated() || !point.valid(point.time)) return false;
+    localPoint = point;
+    pointError.clear();
+    heartbeat.start();
+    emit sharingChanged();
+    publishPoint();
+    return sharing();
+}
+
+void ChatSession::stopSharing()
+{
+    if (!sharing()) return;
+    heartbeat.stop();
+    localPoint.reset();
+    emit sharingChanged();
+    publishPoint(); // Replace the room presence with one without a point.
+}
+
+void ChatSession::failPoint()
+{
+    ++generation;
+    heartbeat.stop();
+    localPoint.reset();
+    pointError = "Aggiornamento non confermato";
+    emit sharingChanged();
+}
+
+void ChatSession::publishPoint()
+{
+    const auto revision = ++generation;
+    if (!inFamily() || !client.isAuthenticated() || (sharing() && !member)) {
+        failPoint();
+        return;
+    }
+    // Always directed to our occupant JID. Never set global presence or a message body.
+    QXmppPresence presence;
+    presence.setTo(roomJid() + "/" + users.first());
+    if (localPoint) {
+        localPoint->time = QDateTime::currentMSecsSinceEpoch();
+        localPoint->attachTo(presence);
+    }
+    client.send(std::move(presence)).then(this, [this, revision](QXmpp::SendResult result) {
+        if (revision == generation && !std::holds_alternative<QXmpp::SendSuccess>(result))
+            failPoint();
+    });
+}
+
+void ChatSession::readPoint(const QXmppPresence &p, const QString &nick)
+{
+    const auto sender = occupant(p);
+    const bool allowed = sender.affiliated
+                      && (sender.bareJid.isEmpty() || sender.bareJid == nick + "@" + domain);
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    const auto point = allowed && p.type() == QXmppPresence::Available
+                     ? RoomPoint::fromPresence(p, now) : std::nullopt;
+    if (point) {
+        if (remote.value(nick).toMap().value("time").toLongLong() > point->time) return;
+        remote.insert(nick, QVariantMap{{"lat", point->latitude}, {"lon", point->longitude},
+                                        {"time", point->time}});
+        if (!expiry.isActive()) expiry.start();
+    } else if (!remote.remove(nick)) return;
+    if (inFamily()) emit pointsChanged();
+}
+
+void ChatSession::expirePoints()
+{
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    const auto before = remote.size();
+    for (auto it = remote.begin(); it != remote.end();) {
+        const auto time = it.value().toMap().value("time").toLongLong();
+        if (time <= now - RoomPoint::lifetime || time > now + 30000) it = remote.erase(it);
+        else ++it;
+    }
+    if (remote.isEmpty()) expiry.stop();
+    if (before != remote.size() && inFamily()) emit pointsChanged();
 }

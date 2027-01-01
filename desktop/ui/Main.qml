@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Lab 04: manual PC location, local to this session.
+// Lab 05: opt-in room presence for manually selected points.
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtLocation
@@ -58,6 +58,9 @@ Window {
             if (win.session.online) input.forceActiveFocus()
             else if (!win.session.busy) secret.forceActiveFocus()
         }
+        function onFamilyChanged() {
+            if (!win.session.inFamily) shareDialog.close()
+        }
         function onAppended(thread, record) {
             win.appendLocal(thread, record)
             if (thread === win.chat) Qt.callLater(win.last)
@@ -74,13 +77,16 @@ Window {
             }
         }
     }
+    onPointCountChanged: {
+        if (pointCount > 0 && !pcPoint && chat === 0 && !picking) Qt.callLater(win.resetMap)
+    }
     property bool writeError: false
     visible: true
     width: Math.min(960, Screen.desktopAvailableWidth - 60)
     height: Math.min(live ? 836 : 786, Screen.desktopAvailableHeight - 80)
     minimumWidth: 510
     minimumHeight: live ? 522 : 470
-    title: "Nivalis  ·  Lab 04  ·  " + (live ? session.address : "Demo locale")
+    title: "Nivalis  ·  Lab 05  ·  " + (live ? session.address : "Demo locale")
     color: "#0f192a"
     readonly property var origin: QtPositioning.coordinate(45.4654, 9.1885)
     readonly property var names: ["Famiglia", people[1], people[2], people[3]]
@@ -157,6 +163,8 @@ Window {
         if (i < 0 || i >= threads.length) return
         if (!flushDraft()) return
         chat = i
+        if (live && i > 0) focusPoint(i)
+        else if (live && pointCount && !picking) resetMap()
         countUnread(i, 0)
         input.text = store.draft(i)
         input.cursorPosition = input.text.length
@@ -181,6 +189,19 @@ Window {
     }
     readonly property string pcCaption: store.deviceName || store.automaticName
     property var pcPoint: null
+    readonly property var points: live ? session.points : ({})
+    readonly property int pointCount: Object.keys(points).length
+    readonly property bool sharing: live && session.sharing
+    onPcPointChanged: {
+        if (sharing) session.stopSharing()
+        if (shareDialog.visible) shareDialog.close()
+    }
+    function focusPoint(i) {
+        const point = points[people[i]]
+        if (!point || picking) return
+        map.center = QtPositioning.coordinate(point.lat, point.lon)
+        map.zoomLevel = 15
+    }
     property string pointInfo: ""
     property bool picking: false
     property var beforePick
@@ -192,6 +213,35 @@ Window {
         map.center = beforePick
     }
     function resetMap() {
+        if (live && pointCount && !picking) {
+            if (chat > 0 && points[people[chat]]) { focusPoint(chat); return }
+            const list = pcPoint ? [pcPoint] : []
+            for (const p of Object.values(points))
+                list.push(QtPositioning.coordinate(p.lat, p.lon))
+            // Fit only live points, with space for the label below each marker.
+            // Use normalized Web Mercator coordinates, including across 180°.
+            const xs = list.map(p => (p.longitude + 180) / 360).sort((a,b) => a - b)
+            const ys = list.map(p => Math.asinh(Math.tan(p.latitude * Math.PI / 180)) / (2 * Math.PI))
+            const low = Math.min(...ys)
+            const high = Math.max(...ys)
+            let gap = xs[0] + 1 - xs[xs.length - 1]
+            let start = xs[0]
+            for (let i = 1; i < xs.length; ++i) {
+                if (xs[i] - xs[i - 1] > gap) {
+                    gap = xs[i] - xs[i - 1]
+                    start = xs[i]
+                }
+            }
+            const midX = (start + (1 - gap) / 2) % 1
+            const widthScale = (map.width - 270) / Math.max(1e-8, 1 - gap)
+            const heightScale = (map.height - 82) / Math.max(1e-8, high - low)
+            const fit = Math.log2(Math.min(widthScale, heightScale) / 256)
+            map.zoomLevel = Math.max(map.minimumZoomLevel, Math.min(15, fit))
+            const midY = (low + high) / 2 - 13 / (256 * Math.pow(2, map.zoomLevel))
+            const midLat = Math.atan(Math.sinh(midY * 2 * Math.PI)) * 180 / Math.PI
+            map.center = QtPositioning.coordinate(midLat, midX * 360 - 180)
+            return
+        }
         map.center = pcPoint || origin
         map.zoomLevel = map.height < 246 ? 13 : 14
     }
@@ -367,6 +417,50 @@ Window {
             onClicked: act.run()
         }
     }
+    Basic.Popup {
+        id: shareDialog
+        objectName: "shareDialog"
+        parent: win.contentItem
+        anchors.centerIn: parent
+        width: Math.min(446, win.width - 32)
+        modal: true
+        focus: true
+        padding: 21
+        background: Rectangle { radius: 16; color: "#142238"; border.color: "#395773" }
+        contentItem: Column {
+            spacing: 15
+            Text { text: "Condividere con Famiglia?"; font.pixelSize: 20; font.bold: true; color: "#ffffff" }
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                color: "#d8e7f8"; font.pixelSize: 15
+                text: "Tutti i presenti nella stanza, anche chi entra dopo, possono vedere questo punto finché lo condividi. Il server riceve coordinate e orario ogni minuto."
+            }
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                font.pixelSize: 14; color: "#91e5ff"
+                text: "Punto manuale  ·  " + (win.pcPoint ? win.pcPoint.latitude.toFixed(5) + ", " + win.pcPoint.longitude.toFixed(5) : "")
+            }
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                font.pixelSize: 14; color: "#b9cde0"
+                text: "Se cambi punto, profilo Wi-Fi o ti disconnetti, la condivisione si ferma. Usa solo luoghi di prova."
+            }
+            Row {
+                anchors.right: parent.right; spacing: 10
+                Action { label: "Annulla"; onRun: shareDialog.close() }
+                Action {
+                    objectName: "confirmShare"
+                    label: "Condividi punto"; highlight: true
+                    enabled: win.live && win.session.inFamily && !!win.pcPoint
+                    onRun: {
+                        if (enabled && shareDialog.opened)
+                            win.session.sharePoint(win.pcPoint.latitude, win.pcPoint.longitude)
+                        shareDialog.close()
+                    }
+                }
+            }
+        }
+    }
     PositionDialog {
         id: positionDialog
         parent: win.contentItem
@@ -471,12 +565,13 @@ Window {
         Text {
             x: 16
             anchors.verticalCenter: parent.verticalCenter
-            width: secretBox.visible ? secretBox.x - 26 : loginButton.x - 30
+            width: secretBox.visible ? secretBox.x - 26 : shareButton.visible ? shareButton.x - 26 : loginButton.x - 30
             font.pixelSize: 14
             textFormat: Text.PlainText
             elide: Text.ElideRight
             text: !win.live ? "" : win.session.online
-                  ? (win.compact ? "Connesso" : win.session.address + "   ·   Connesso con TLS")
+                  ? (win.session.shareError || (win.sharing ? "Posizione condivisa · Famiglia" :
+                    (win.width < 754 ? "Connesso" : win.session.address + "   ·   Connesso con TLS")))
                   : win.session.status
             color: win.live && win.session.online ? "#6ae4b7" : "#ffe1aa"
         }
@@ -515,6 +610,20 @@ Window {
             EditArea { field: secret; menu: passwordMenu }
         }
         Action {
+            id: shareButton
+            objectName: "shareButton"
+            anchors.right: loginButton.left; anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            visible: win.live && win.session.inFamily
+            enabled: visible && (win.sharing || (!!win.pcPoint && !win.picking))
+            label: win.sharing ? "Interrompi" : "Condividi punto"
+            highlight: win.sharing
+            onRun: {
+                if (win.sharing) win.session.stopSharing()
+                else if (enabled) shareDialog.open()
+            }
+        }
+        Action {
             id: loginButton
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter
@@ -533,7 +642,12 @@ Window {
     component Marker: MapQuickItem {
         id: pin
         required property int person
-        visible: !win.picking && (person === 0 ? !!win.pcPoint : !win.live)
+        objectName: "pin-" + nickname
+        required property var sample
+        readonly property var point: win.live && person > 0 ? win.points[nickname] : null
+        coordinate: person === 0 ? (win.pcPoint || win.origin) : !win.live ? sample :
+                    point ? QtPositioning.coordinate(point.lat, point.lon) : QtPositioning.coordinate()
+        visible: !win.picking && (person === 0 ? !!win.pcPoint : (!win.live || !!point))
         readonly property string nickname: win.people[person]
         readonly property bool chosen: person > 0 && win.chat === person
         z: chosen ? 2 : 1
@@ -555,9 +669,10 @@ Window {
                 color: pin.chosen ? "#88e8ff" : "#f0112034"
                 Text {
                     id: who; anchors.centerIn: parent
-                    text: pin.person === 0 ? win.pcCaption : pin.nickname
+                    text: pin.person === 0 ? win.pcCaption : pin.nickname +
+                          (pin.point ? " · " + Qt.formatTime(new Date(Number(pin.point.time)), "HH:mm") : "")
                     textFormat: Text.PlainText
-                    width: Math.min(implicitWidth, pin.person === 0 ? 240 : 74)
+                    width: Math.min(implicitWidth, pin.person === 0 ? 240 : 128)
                     elide: Text.ElideRight
                     font.pixelSize: 13; font.weight: Font.DemiBold
                     color: pin.chosen ? "#102136" : "#ffffff"
@@ -596,10 +711,10 @@ Window {
         onMapReadyChanged: if (mapReady) console.log("Nivalis: Qt Location pronto. Piattaforma:", Qt.platform.pluginName)
         onErrorChanged: if (error !== Map.NoError) console.warn("Nivalis:", errorString)
         DragHandler { target: null; onTranslationChanged: delta => map.pan(-delta.x, -delta.y) }
-        Marker { person: win.markerOwner(0); coordinate: person === 0 ? (win.pcPoint || win.origin) : QtPositioning.coordinate(45.4713,9.1747) }
-        Marker { person: win.markerOwner(1); coordinate: person === 0 ? (win.pcPoint || win.origin) : QtPositioning.coordinate(45.4709,9.2018) }
-        Marker { person: win.markerOwner(2); coordinate: person === 0 ? (win.pcPoint || win.origin) : QtPositioning.coordinate(45.4616,9.1990) }
-        Marker { person: win.markerOwner(3); coordinate: person === 0 ? (win.pcPoint || win.origin) : QtPositioning.coordinate(45.4619,9.1785) }
+        Marker { person: win.markerOwner(0); sample: QtPositioning.coordinate(45.4713,9.1747) }
+        Marker { person: win.markerOwner(1); sample: QtPositioning.coordinate(45.4709,9.2018) }
+        Marker { person: win.markerOwner(2); sample: QtPositioning.coordinate(45.4616,9.1990) }
+        Marker { person: win.markerOwner(3); sample: QtPositioning.coordinate(45.4619,9.1785) }
     }
     Rectangle {
         visible: win.picking
@@ -696,7 +811,7 @@ Window {
                     Row {
                         anchors.centerIn: parent; spacing: 8
                         Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: win.colors[tab.index] }
-                        Text { text: tab.modelData + (win.unread[tab.index] ? "  (" + win.unread[tab.index] + ")" : ""); textFormat: Text.PlainText; width: Math.min(implicitWidth, tab.width - 30); elide: Text.ElideRight; color: tab.current ? "#ffffff" : "#c3cee0"; font.pixelSize: 15; font.bold: tab.current }
+                        Text { text: tab.modelData + (tab.index > 0 && win.points[tab.modelData] ? "  ⌖" : "") + (win.unread[tab.index] ? "  (" + win.unread[tab.index] + ")" : ""); textFormat: Text.PlainText; width: Math.min(implicitWidth, tab.width - 30); elide: Text.ElideRight; color: tab.current ? "#ffffff" : "#c3cee0"; font.pixelSize: 15; font.bold: tab.current }
                     }
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 3; color: win.colors[tab.index]; visible: tab.current }
                     MouseArea { id: hit; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true; onClicked: win.openChat(tab.index) }
@@ -716,7 +831,7 @@ Window {
             anchors.centerIn: parent
             font.pixelSize: 13
             color: win.live && win.session.inFamily ? "#83e9c6" : "#ffe1aa"
-            text: win.live ? win.session.familyStatus : ""
+            text: win.live ? win.session.familyStatus + (win.pointCount ? "   ·   Punti ricevuti: " + win.pointCount : "") : ""
         }
     }
     ListView {

@@ -18,7 +18,7 @@ add_library(nivalis_store STATIC src/LocalStore.cpp src/LocalStore.h)
 target_include_directories(nivalis_store PUBLIC src)
 target_link_libraries(nivalis_store PUBLIC Qt6::Core Qt6::Sql)
 
-add_library(nivalis_chat STATIC src/PlaceSearch.cpp src/PlaceSearch.h src/ChatSession.cpp src/ChatSession.h)
+add_library(nivalis_chat STATIC src/RoomPoint.cpp src/RoomPoint.h src/PlaceSearch.cpp src/PlaceSearch.h src/ChatSession.cpp src/ChatSession.h)
 target_link_libraries(nivalis_chat PUBLIC nivalis_store Qt6::Network Qt6::Xml PkgConfig::QXMPP)
 add_executable(nivalis src/main.cpp src/NetworkProfile.cpp src/NetworkProfile.h)
 target_link_libraries(nivalis PRIVATE nivalis_chat Qt6::Gui Qt6::Quick Qt6::Qml

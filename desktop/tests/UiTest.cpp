@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ChatSession.h"
+#include <QDomDocument>
+#include <QXmlStreamWriter>
+#include <QXmppPresence.h>
 #include "LocalStore.h"
 #include <QDateTime>
 #include <QLocale>
@@ -88,6 +91,60 @@ class UiTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void roomPresenceRoundTrip()
+    {
+        constexpr qint64 now = 1800000000000;
+        const RoomPoint point{45.47, 9.18, now};
+        QXmppPresence outgoing;
+        QVERIFY(!RoomPoint::fromPresence(outgoing, now));
+        point.attachTo(outgoing);
+        QByteArray xml;
+        QXmlStreamWriter writer(&xml);
+        outgoing.toXml(&writer);
+        QVERIFY(!writer.hasError());
+        QDomDocument doc;
+        QVERIFY(doc.setContent(xml, QDomDocument::ParseOption::UseNamespaceProcessing));
+        QCOMPARE(doc.elementsByTagNameNS("urn:nivalis:room-point:1", "point").count(), 1);
+        QXmppPresence incoming;
+        incoming.parse(doc.documentElement());
+        const auto decoded = RoomPoint::fromPresence(incoming, now);
+        QVERIFY(decoded.has_value());
+        QCOMPARE(decoded->latitude, point.latitude);
+        QCOMPARE(decoded->longitude, point.longitude);
+        QCOMPARE(decoded->time, now);
+        QVERIFY(!RoomPoint::fromPresence(incoming, now + RoomPoint::lifetime));
+    }
+
+    void roomPoints()
+    {
+        constexpr qint64 now = 1800000000000;
+        const RoomPoint point{45.47, 9.18, now};
+        const auto e = point.element();
+        auto fields = e.attributeNames();
+        fields.sort();
+        QCOMPARE(fields, QStringList({"lat", "lon", "ms", "xmlns"}));
+        const auto decoded = RoomPoint::parse({e}, now);
+        QVERIFY(decoded.has_value());
+        QCOMPARE(decoded->latitude, point.latitude);
+        QCOMPARE(decoded->longitude, point.longitude);
+        QCOMPARE(decoded->time, now);
+        QVERIFY(!RoomPoint::parse({}, now));
+        QVERIFY(!RoomPoint::parse({e, e}, now));
+        QVERIFY(!RoomPoint::parse({e}, now + RoomPoint::lifetime));
+        QVERIFY(!RoomPoint::parse({e}, now - 31000));
+        for (const auto &bad : {"abc", "nan", "inf", "91", "-180"}) {
+            auto invalid = point.element();
+            invalid.setAttribute("lat", bad);
+            QVERIFY(!RoomPoint::parse({invalid}, now));
+        }
+        auto invalid = point.element();
+        invalid.setAttribute("lon", "181");
+        QVERIFY(!RoomPoint::parse({invalid}, now));
+        invalid = point.element();
+        invalid.setAttribute("xmlns", "urn:other");
+        QVERIFY(!RoomPoint::parse({invalid}, now));
+    }
+
     void searchFailures()
     {
         OfflineNetwork http;
@@ -349,6 +406,11 @@ private slots:
         QCOMPARE(w->property("chat").toInt(), 0);
         QCOMPARE(history->property("count").toInt(), 0);
         QVERIFY(!session.inFamily());
+        QVERIFY(!session.sharePoint(45.47, 9.18));
+        QVERIFY(!session.sharing());
+        QVERIFY(session.points().isEmpty());
+        auto share = w->findChild<QQuickItem *>("shareButton");
+        QVERIFY(share && !share->isVisible());
         QVERIFY(!w->property("canSend").toBool());
         QVERIFY(!session.submit(0, "Offline"));
         input->forceActiveFocus();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "LocalStore.h"
+#include "RoomPoint.h"
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
@@ -9,6 +10,9 @@
 class ChatSession final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool sharing READ sharing NOTIFY sharingChanged)
+    Q_PROPERTY(QVariantMap points READ points NOTIFY pointsChanged)
+    Q_PROPERTY(QString shareError READ shareError NOTIFY sharingChanged)
     Q_PROPERTY(bool online READ online NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -18,6 +22,11 @@ class ChatSession final : public QObject
 public:
     ChatSession(LocalStore &store, QStringList users, QString domain, QString host);
     ~ChatSession() override;
+    bool sharing() const { return localPoint.has_value(); }
+    QString shareError() const { return pointError; }
+    QVariantMap points() const { return inFamily() ? remote : QVariantMap{}; }
+    Q_INVOKABLE bool sharePoint(double latitude, double longitude);
+    Q_INVOKABLE void stopSharing();
     bool online() const { return connected; }
     bool inFamily() const { return connected && joined; }
     QString familyStatus() const { return roomNotice; }
@@ -29,6 +38,8 @@ public:
     Q_INVOKABLE bool submit(int thread, const QString &body);
 
 signals:
+    void sharingChanged();
+    void pointsChanged();
     void changed();
     void familyChanged();
     void appended(int thread, const QVariantMap &record);
@@ -39,7 +50,16 @@ private:
     const QStringList users;
     const QString domain, host;
     QXmppClient client;
-    QTimer timeout, joinTimer;
+    QTimer timeout, joinTimer, heartbeat, expiry;
+    std::optional<RoomPoint> localPoint;
+    QString pointError;
+    QVariantMap remote;
+    quint64 generation = 0;
+    bool member = false;
+    void publishPoint();
+    void readPoint(const QXmppPresence &p, const QString &nick);
+    void expirePoints();
+    void failPoint();
     bool joined = false;
     QString roomNotice = "Disconnesso";
     QString roomJid() const { return "famiglia@conference." + domain; }

@@ -230,8 +230,8 @@ Basic.Popup {
             width: parent.width; wrapMode: Text.Wrap
             text: dialog.renaming ? "Il nome vale per tutti i profili di Nivalis di questo utente. Lascia il campo vuoto per usare il nome del sistema." :
                   dialog.deleting ? "Il luogo salvato per questa rete sarà eliminato e il punto verrà tolto dalla mappa." :
-                  dialog.candidate ? "Il punto resta sul PC. Per un hotspot usa «Solo per ora»." :
-                  dialog.known ? "Il punto è associato a questo profilo Wi-Fi e resta su questo PC." :
+                  dialog.candidate ? "Per un hotspot usa «Solo per ora». Potrai condividere il punto separatamente." :
+                  dialog.known ? "Il punto è salvato sul PC per questo profilo Wi-Fi." :
                   dialog.profileKey ? "Cerca una località o scegli un punto sulla mappa. Puoi associarlo a questa rete Wi-Fi." :
                   "Nessun profilo Wi-Fi riconosciuto. Puoi scegliere un punto per questa sessione."
             color: "#c5daec"; font.pixelSize: 14; lineHeight: 1.15

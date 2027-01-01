@@ -81,7 +81,7 @@ int main(int argc, char **argv)
         QJsonDocument(QJsonArray::fromStringList(people)).toJson(QJsonDocument::Compact) + domain.toUtf8(),
         QCryptographicHash::Sha256).toHex();
     const auto base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    const QDir dir(base + (live ? "/xmpp-lab04/" : "/demo-lab04/") + QString::fromLatin1(key));
+    const QDir dir(base + (live ? "/xmpp-lab05/" : "/demo-lab05/") + QString::fromLatin1(key));
     if (base.isEmpty() || !QDir().mkpath(dir.path())) {
         qCritical("Impossibile creare la cartella del profilo.");
         return 2;
@@ -93,7 +93,7 @@ int main(int argc, char **argv)
         return 2;
     }
     LocalStore store;
-    if (!store.open(dir.filePath("history.sqlite"), QDir(base).filePath("device-lab04.ini"))) {
+    if (!store.open(dir.filePath("history.sqlite"), QDir(base).filePath("device-lab05.ini"))) {
         qCritical("Archivio non disponibile. Controlla la cartella del profilo e il driver Qt QSQLITE.");
         return 2;
     }
