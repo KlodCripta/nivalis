@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Nivalis Alpha
+Comment=Family chat and map
+Comment[it]=Chat e mappa della famiglia
+Exec="@EXECUTABLE@"
+Icon=nivalis-alpha
+Terminal=false
+Categories=Network;InstantMessaging;
+StartupNotify=true
+Actions=Profiles;Demo;
+
+[Desktop Action Profiles]
+Name=Choose account
+Name[it]=Scegli account
+Exec="@EXECUTABLE@" --setup
+
+[Desktop Action Demo]
+Name=Local demo
+Name[it]=Demo locale
+Exec="@EXECUTABLE@" --demo

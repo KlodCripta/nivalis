@@ -9,6 +9,38 @@ class StoreTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void reorderAndUnread()
+    {
+        QTemporaryDir tmp;
+        const auto path = tmp.filePath("test.sqlite");
+        {
+            LocalStore s;
+            QVERIFY(s.open(path));
+            QVERIFY(s.bindContacts({"me","a","b","c","d","e"}));
+            QVERIFY(s.write(5,"hello",5,"one","",500).contains("body"));
+            QVERIFY(s.write(0,"family",5,"two","",500).contains("body"));
+            QVERIFY(s.saveDraft(5,"private"));
+            QCOMPARE(s.unread(5),1);
+            QVERIFY(s.markRead(0));
+        }
+        LocalStore s;
+        QVERIFY(s.open(path));
+        QVERIFY(s.bindContacts({"me","b","e","a"}));
+        QCOMPARE(s.messages(0).first().toMap()["sender"].toInt(),2);
+        QCOMPARE(s.unread(0),0);
+        QCOMPARE(s.unread(2),1);
+        QCOMPARE(s.draft(2),"private");
+        QVERIFY(s.draft(1).isEmpty());
+        QVERIFY(s.messages(1).isEmpty());
+        QVERIFY(s.markRead(2));
+        QVERIFY(s.write(2,"late",2,"three","",100).contains("body"));
+        QCOMPARE(s.unread(2),1);
+        QVERIFY(!s.bindContacts({"me","a","a"}));
+        QVERIFY(s.bindContacts({"me","b"}));
+        QCOMPARE(s.messages(0).first().toMap()["sender"].toInt(),-1);
+        QVERIFY(!s.markRead(2));
+    }
+
     void deviceNameAcrossProfiles()
     {
         QTemporaryDir dir;

@@ -26,7 +26,7 @@ bool validNetwork(const QString &key)
     const QUuid uuid(key);
     return !uuid.isNull() && key == uuid.toString(QUuid::WithoutBraces);
 }
-bool validThread(int thread) { return thread >= 0 && thread < 4; }
+
 QVariantMap message(const QString &text, qint64 time, int sender, const QString &id, const QString &state)
 {
     return {{"body", text}, {"time", time}, {"sender", sender}, {"mid", id}, {"status", state}};
@@ -69,6 +69,8 @@ bool LocalStore::open(const QString &path, const QString &settingsFile)
           && q.exec("CREATE TABLE IF NOT EXISTS places ("
                     "network TEXT PRIMARY KEY, label TEXT NOT NULL, address TEXT NOT NULL, "
                     "latitude REAL NOT NULL, longitude REAL NOT NULL)")
+          && q.exec("CREATE TABLE IF NOT EXISTS peers (id INTEGER PRIMARY KEY, login TEXT UNIQUE NOT NULL)")
+          && q.exec("CREATE TABLE IF NOT EXISTS cursors (thread INTEGER PRIMARY KEY, seen INTEGER NOT NULL)")
           && q.exec("CREATE TABLE IF NOT EXISTS drafts ("
                     "thread INTEGER PRIMARY KEY, body TEXT NOT NULL)");
     return usable;
@@ -97,10 +99,10 @@ QVariantList LocalStore::messages(int thread)
     if (!usable || !validThread(thread)) return result;
     QSqlQuery q(db);
     q.prepare("SELECT body, sent_ms, sender, mid, status FROM messages WHERE thread=? ORDER BY sent_ms,id");
-    q.addBindValue(thread);
+    q.addBindValue(keys.at(thread));
     if (!q.exec()) { usable = false; return result; }
     while (q.next())
-        result.append(message(q.value(0).toString(), q.value(1).toLongLong(), q.value(2).toInt(),
+        result.append(message(q.value(0).toString(), q.value(1).toLongLong(), keys.indexOf(q.value(2).toInt()),
                               q.value(3).toString(), q.value(4).toString()));
     if (q.lastError().isValid()) usable = false;
     return result;
@@ -111,7 +113,7 @@ QString LocalStore::draft(int thread)
     if (!usable || !validThread(thread)) return {};
     QSqlQuery q(db);
     q.prepare("SELECT body FROM drafts WHERE thread=?");
-    q.addBindValue(thread);
+    q.addBindValue(keys.at(thread));
     if (!q.exec()) { usable = false; return {}; }
     if (q.next()) return q.value(0).toString();
     if (q.lastError().isValid()) usable = false;
@@ -124,10 +126,10 @@ bool LocalStore::saveDraft(int thread, const QString &body)
     QSqlQuery q(db);
     if (body.isEmpty()) {
         q.prepare("DELETE FROM drafts WHERE thread=?");
-        q.addBindValue(thread);
+        q.addBindValue(keys.at(thread));
     } else {
         q.prepare("INSERT OR REPLACE INTO drafts(thread,body) VALUES(?,?)");
-        q.addBindValue(thread);
+        q.addBindValue(keys.at(thread));
         q.addBindValue(body);
     }
     return q.exec();
@@ -150,10 +152,10 @@ QVariantMap LocalStore::write(int thread, const QString &text, int sender, const
     QSqlQuery q(db);
     q.prepare("INSERT INTO messages(thread,body,sent_ms,sender,mid,status) VALUES(?,?,?,?,?,?) "
               "ON CONFLICT(thread,sender,mid) DO NOTHING");
-    q.addBindValue(thread);
+    q.addBindValue(keys.at(thread));
     q.addBindValue(text);
     q.addBindValue(time);
-    q.addBindValue(sender);
+    q.addBindValue(keys.at(sender));
     q.addBindValue(id);
     q.addBindValue(state.isNull() ? QStringLiteral("") : state);
     if (!q.exec()) { db.rollback(); return {}; }
@@ -173,7 +175,7 @@ bool LocalStore::mark(int thread, const QString &id, const QString &state)
     q.prepare("UPDATE messages SET status=? WHERE thread=? AND sender=0 AND mid=? "
               "AND status NOT IN ('Rifiutato','Confermato dal gruppo','Consegnato')");
     q.addBindValue(state);
-    q.addBindValue(thread);
+    q.addBindValue(keys.at(thread));
     q.addBindValue(id);
     return q.exec() && q.numRowsAffected() == 1;
 }
@@ -223,4 +225,51 @@ bool LocalStore::forgetPlace(const QString &key)
     q.prepare("DELETE FROM places WHERE network=?");
     q.addBindValue(key);
     return q.exec() && q.numRowsAffected() == 1;
+}
+
+// Keep stable IDs even if a contact is removed, renamed locally or added back.
+bool LocalStore::bindContacts(const QStringList &people)
+{
+    if (!usable || people.isEmpty() || !db.transaction()) return false;
+    QList<int> ids{0};
+    QSqlQuery q(db);
+    for (const auto &name : people.mid(1)) {
+        if (name.isEmpty() || name == people.first()) break;
+        q.prepare("INSERT OR IGNORE INTO peers(login) VALUES(?)");
+        q.addBindValue(name);
+        if (!q.exec()) break;
+        q.prepare("SELECT id FROM peers WHERE login=?");
+        q.addBindValue(name);
+        if (!q.exec() || !q.next() || ids.contains(q.value(0).toInt())) break;
+        ids.append(q.value(0).toInt());
+        q.finish();
+    }
+    if (ids.size() != people.size() || !db.commit()) {
+        db.rollback();
+        return false;
+    }
+    keys = ids;
+    return true;
+}
+
+int LocalStore::unread(int thread)
+{
+    if (!usable || !validThread(thread)) return 0;
+    QSqlQuery q(db);
+    q.prepare("SELECT COUNT(*) FROM messages WHERE thread=? AND sender<>0 AND "
+              "id>COALESCE((SELECT seen FROM cursors WHERE thread=?),0)");
+    q.addBindValue(keys.at(thread));
+    q.addBindValue(keys.at(thread));
+    return q.exec() && q.next() ? q.value(0).toInt() : 0;
+}
+
+bool LocalStore::markRead(int thread)
+{
+    if (!usable || !validThread(thread)) return false;
+    QSqlQuery q(db);
+    q.prepare("INSERT OR REPLACE INTO cursors(thread,seen) "
+              "SELECT ?, COALESCE(MAX(id),0) FROM messages WHERE thread=?");
+    q.addBindValue(keys.at(thread));
+    q.addBindValue(keys.at(thread));
+    return q.exec();
 }

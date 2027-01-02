@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import QtQuick
+import "Language.js" as Lang
+import "Themes.js" as Themes
 import QtQuick.Controls.Basic as Basic
 import QtPositioning
 
 Basic.Popup {
     id: dialog
+    property bool english: false
+    property string theme: "Midnight"
+    function trLabel(s) { return english ? (Lang.translations[s] || s) : s }
+    function tone(role) { return Themes.value(theme, role) }
     objectName: "positionDialog"
     required property var store
     required property bool hasPoint
@@ -62,7 +68,7 @@ Basic.Popup {
         editingKey = profileKey
         saved = store.place(editingKey)
         firstPlace = editingKey.length > 0 && !store.hasPlaces()
-        placeName.text = suggestion || saved.label || (firstPlace ? "Casa" : "")
+        placeName.text = suggestion || saved.label || (firstPlace ? dialog.trLabel("Casa") : "")
         street.text = suggestion ? "" : (saved.address || "")
         showPoint(point)
     }
@@ -75,7 +81,7 @@ Basic.Popup {
     }
     function choose(remember) {
         if (editingKey !== profileKey || !candidate || !candidate.isValid) return
-        const title = placeName.text.trim() || "Manuale"
+        const title = placeName.text.trim() || dialog.trLabel("Manuale")
         if (remember && !store.savePlace(editingKey, placeName.text, street.text,
                                          candidate.latitude, candidate.longitude)) {
             error = "Impossibile salvare il luogo."
@@ -104,7 +110,7 @@ Basic.Popup {
     modal: true
     focus: true
     closePolicy: Basic.Popup.CloseOnEscape | Basic.Popup.CloseOnPressOutside
-    background: Rectangle { radius: 16; color: "#142238"; border.color: "#47617f" }
+    background: Rectangle { radius: 16; color: dialog.tone("panel"); border.color: dialog.tone("border") }
     component Option: Basic.Button {
         id: option
         property bool primary: false
@@ -114,8 +120,8 @@ Basic.Popup {
         hoverEnabled: true
         contentItem: Text {
             text: option.text
-            color: !option.enabled ? "#a5b7cd" : option.primary ? "#102136" :
-                   option.danger ? "#ffb9af" : "#f1f8ff"
+            color: !option.enabled ? dialog.tone("disabledText") : option.primary ? dialog.tone("primaryText") :
+                   option.danger ? dialog.tone("error") : dialog.tone("buttonText")
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             font.pixelSize: 14
@@ -123,8 +129,8 @@ Basic.Popup {
         }
         background: Rectangle {
             radius: 8
-            color: option.primary ? (option.hovered ? "#a6e9ff" : "#71d9ff") :
-                   (option.hovered && option.enabled ? "#365573" : "#20354d")
+            color: !option.enabled ? dialog.tone("disabled") : option.primary ? (option.hovered ? dialog.tone("primaryHover") : dialog.tone("primary")) :
+                   (option.hovered && option.enabled ? dialog.tone("hover") : dialog.tone("button"))
             border.color: option.visualFocus ? "white" : "transparent"
         }
     }
@@ -132,30 +138,30 @@ Basic.Popup {
         width: panel.width; height: 38
         leftPadding: 11; rightPadding: 11
         font.pixelSize: 14
-        color: "#f7fbff"; placeholderTextColor: "#abc1d5"
+        color: dialog.tone("text"); placeholderTextColor: dialog.tone("muted")
         selectByMouse: true
         background: Rectangle {
-            radius: 7; color: "#0f192a"
-            border.color: parent.activeFocus ? "#71d9ff" : "#47617f"
+            radius: 7; color: dialog.tone("canvas")
+            border.color: parent.activeFocus ? dialog.tone("accent") : dialog.tone("border")
         }
     }
     contentItem: Column {
         id: panel
         spacing: 9
         Text {
-            text: dialog.searching ? "Cerca indirizzo" :
-                  dialog.renaming ? "Rinomina PC" :
-                  dialog.deleting ? "Dimenticare questa rete?" :
-                  dialog.candidate ? "Conferma la posizione del PC" :
-                  dialog.known ? "Posizione del PC" :
-                  dialog.firstPlace ? "Questa è la rete di casa?" : "Dove si trova il PC?"
-            color: "#f7fbff"; font.pixelSize: 21; font.bold: true
+            text: dialog.searching ? dialog.trLabel("Cerca indirizzo") :
+                  dialog.renaming ? dialog.trLabel("Rinomina PC") :
+                  dialog.deleting ? dialog.trLabel("Dimenticare questa rete?") :
+                  dialog.candidate ? dialog.trLabel("Conferma la posizione del PC") :
+                  dialog.known ? dialog.trLabel("Posizione del PC") :
+                  dialog.firstPlace ? dialog.trLabel("Questa è la rete di casa?") : dialog.trLabel("Dove si trova il PC?")
+            color: dialog.tone("text"); font.pixelSize: 21; font.bold: true
         }
         Text {
             visible: !dialog.renaming && !dialog.searching
             width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
-            text: dialog.profileKey ? "Profilo Wi-Fi  ·  " + dialog.profileName : "Modalità manuale"
-            color: "#71d9ff"; font.pixelSize: 14; font.bold: true
+            text: dialog.profileKey ? dialog.trLabel("Profilo Wi-Fi  ·  ") + dialog.profileName : dialog.trLabel("Modalità manuale")
+            color: dialog.tone("accent"); font.pixelSize: 14; font.bold: true
         }
         Column {
             width: panel.width
@@ -163,8 +169,8 @@ Basic.Popup {
             spacing: 9
             Text {
                 width: parent.width; wrapMode: Text.Wrap
-                text: "Con «Cerca» o Invio mandi il testo a Photon (Komoot). Per un indirizzo privato puoi usare la mappa."
-                color: "#c5daec"; font.pixelSize: 14; lineHeight: 1.15
+                text: dialog.trLabel("Con «Cerca» o Invio mandi il testo a Photon (Komoot). Per un indirizzo privato puoi usare la mappa.")
+                color: dialog.tone("muted"); font.pixelSize: 14; lineHeight: 1.15
             }
             Row {
                 width: parent.width; spacing: 8
@@ -172,8 +178,8 @@ Basic.Popup {
                     id: query
                     objectName: "addressQuery"
                     width: parent.width - searchButton.width - parent.spacing
-                    placeholderText: "Via e civico, comune o località"
-                    Accessible.name: "Cerca un indirizzo o una località"
+                    placeholderText: dialog.trLabel("Via e civico, comune o località")
+                    Accessible.name: dialog.trLabel("Cerca un indirizzo o una località")
                     maximumLength: 160
                     readOnly: dialog.busy
                     onTextChanged: { dialog.results = []; dialog.error = "" }
@@ -183,7 +189,7 @@ Basic.Popup {
                     id: searchButton
                     objectName: "submitSearch"
                     width: 90; primary: true
-                    text: dialog.busy ? "Attendi…" : "Cerca"
+                    text: dialog.busy ? dialog.trLabel("Attendi…") : dialog.trLabel("Cerca")
                     enabled: !dialog.busy && query.text.trim().length >= 3
                     onClicked: dialog.submitSearch()
                 }
@@ -210,58 +216,58 @@ Basic.Popup {
                         wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                         leftPadding: 8; rightPadding: 12
                         verticalAlignment: Text.AlignVCenter
-                        font.pixelSize: 14; color: "#f7fbff"
+                        font.pixelSize: 14; color: dialog.tone("text")
                     }
                     background: Rectangle {
-                        radius: 7; color: hit.hovered || hit.visualFocus ? "#365573" : "#20354d"
-                        border.color: "#142238"
+                        radius: 7; color: hit.hovered || hit.visualFocus ? dialog.tone("hover") : dialog.tone("button")
+                        border.color: dialog.tone("panel")
                     }
                     onClicked: dialog.preview(modelData)
                 }
             }
-            Text {
-                text: "Photon · <a href='https://www.openstreetmap.org/copyright'>© OpenStreetMap contributors</a>"
-                font.pixelSize: 12; color: "#adc6de"; linkColor: "#b5dffc"
-                onLinkActivated: link => Qt.openUrlExternally(link)
+            Row {
+                spacing: 5
+                Text { text: "Photon ·"; font.pixelSize: 12; color: dialog.tone("muted") }
+                Attribution { objectName: "searchAttribution"; theme: dialog.theme }
             }
         }
         Text {
             visible: !dialog.searching
             width: parent.width; wrapMode: Text.Wrap
-            text: dialog.renaming ? "Il nome vale per tutti i profili di Nivalis di questo utente. Lascia il campo vuoto per usare il nome del sistema." :
-                  dialog.deleting ? "Il luogo salvato per questa rete sarà eliminato e il punto verrà tolto dalla mappa." :
-                  dialog.candidate ? "Per un hotspot usa «Solo per ora». Potrai condividere il punto separatamente." :
-                  dialog.known ? "Il punto è salvato sul PC per questo profilo Wi-Fi." :
-                  dialog.profileKey ? "Cerca una località o scegli un punto sulla mappa. Puoi associarlo a questa rete Wi-Fi." :
-                  "Nessun profilo Wi-Fi riconosciuto. Puoi scegliere un punto per questa sessione."
-            color: "#c5daec"; font.pixelSize: 14; lineHeight: 1.15
+            text: dialog.renaming ? dialog.trLabel("Il nome vale per tutti i profili di Nivalis di questo utente. Lascia il campo vuoto per usare il nome del sistema.") :
+                  dialog.deleting ? dialog.trLabel("Il luogo salvato per questa rete sarà eliminato e il punto verrà tolto dalla mappa.") :
+                  dialog.candidate ? dialog.trLabel("Per un hotspot usa «Solo per ora». Potrai condividere il punto separatamente.") :
+                  dialog.known ? dialog.trLabel("Il punto è salvato sul PC per questo profilo Wi-Fi.") :
+                  dialog.profileKey ? dialog.trLabel("Cerca una località o scegli un punto sulla mappa. Puoi associarlo a questa rete Wi-Fi.") :
+                  dialog.trLabel("Nessun profilo Wi-Fi riconosciuto. Puoi scegliere un punto per questa sessione.")
+            color: dialog.tone("muted"); font.pixelSize: 14; lineHeight: 1.15
         }
         Text {
             visible: !dialog.deleting && !!dialog.candidate
             text: dialog.candidate ? dialog.candidate.latitude.toFixed(5) + "   ·   " +
                                      dialog.candidate.longitude.toFixed(5) : ""
-            color: "#c5daec"; font.pixelSize: 13
+            color: dialog.tone("muted"); font.pixelSize: 13
         }
         Field {
             id: placeName
             objectName: "placeName"
             visible: !dialog.deleting && !!dialog.candidate
-            placeholderText: "Nome del luogo, ad esempio Vacanze"
-            Accessible.name: "Nome del luogo"
+            placeholderText: dialog.trLabel("Nome del luogo, ad esempio Vacanze")
+            Accessible.name: dialog.trLabel("Nome del luogo")
             maximumLength: 36
         }
         Field {
             id: street
             objectName: "placeAddress"
             visible: placeName.visible && dialog.profileKey.length > 0
-            placeholderText: "Nota locale facoltativa"
-            Accessible.name: "Nota locale facoltativa"
+            placeholderText: dialog.trLabel("Nota locale facoltativa")
+            Accessible.name: dialog.trLabel("Nota locale facoltativa")
             maximumLength: 160
         }
         Text {
             visible: street.visible
-            text: "Se associ la rete, il luogo sarà salvato in chiaro sul PC."
-            color: "#b2c7dc"; font.pixelSize: 13
+            text: dialog.trLabel("Se associ la rete, il luogo sarà salvato in chiaro sul PC.")
+            color: dialog.tone("muted"); font.pixelSize: 13
         }
         Row {
             visible: dialog.overview
@@ -273,13 +279,13 @@ Basic.Popup {
                 text: dialog.store.deviceName || dialog.store.automaticName
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                font.pixelSize: 15; font.bold: true; color: "#f7fbff"
+                font.pixelSize: 15; font.bold: true; color: dialog.tone("text")
             }
             Option {
                 id: renameButton
                 objectName: "renameDevice"
                 width: 132
-                text: "Rinomina PC"
+                text: dialog.trLabel("Rinomina PC")
                 onClicked: {
                     dialog.error = ""
                     dialog.renaming = true
@@ -294,7 +300,7 @@ Basic.Popup {
             objectName: "deviceNameField"
             visible: dialog.renaming
             placeholderText: dialog.store.automaticName
-            Accessible.name: "Nome del PC"
+            Accessible.name: dialog.trLabel("Nome del PC")
             maximumLength: 32
             onAccepted: dialog.saveName()
         }
@@ -302,7 +308,7 @@ Basic.Popup {
             objectName: "saveDevice"
             visible: dialog.renaming
             primary: true
-            text: deviceNameField.text.trim().length ? "Salva nome" : "Usa nome del sistema"
+            text: deviceNameField.text.trim().length ? dialog.trLabel("Salva nome") : dialog.trLabel("Usa nome del sistema")
             onClicked: dialog.saveName()
         }
         Row {
@@ -312,7 +318,7 @@ Basic.Popup {
                 objectName: "startSearch"
                 width: (panel.width - 8) / 2
                 primary: true
-                text: "Cerca indirizzo"
+                text: dialog.trLabel("Cerca indirizzo")
                 enabled: !!dialog.placeSearch
                 onClicked: {
                     dialog.error = ""
@@ -323,40 +329,40 @@ Basic.Popup {
             Option {
                 objectName: "pickPoint"
                 width: (panel.width - 8) / 2
-                text: "Scegli sulla mappa"
+                text: dialog.trLabel("Scegli sulla mappa")
                 onClicked: { dialog.close(); dialog.pick(null) }
             }
         }
         Option {
             objectName: "editPlace"
             visible: dialog.overview && dialog.known
-            text: "Modifica nome o nota del luogo"
+            text: dialog.trLabel("Modifica nome o nota del luogo")
             onClicked: dialog.showPoint(QtPositioning.coordinate(dialog.saved.latitude, dialog.saved.longitude))
         }
         Option {
             objectName: "savePoint"
             visible: !dialog.deleting && !!dialog.candidate && dialog.profileKey.length > 0
             enabled: placeName.text.trim().length > 0
-            text: dialog.known ? "Aggiorna il luogo per questa rete" : "Associa a questa rete"
+            text: dialog.known ? dialog.trLabel("Aggiorna il luogo per questa rete") : dialog.trLabel("Associa a questa rete")
             onClicked: dialog.choose(true)
         }
         Option {
             objectName: "useOnce"
             visible: !dialog.deleting && !!dialog.candidate
             primary: true
-            text: "Solo per ora"
+            text: dialog.trLabel("Solo per ora")
             onClicked: dialog.choose(false)
         }
         Option {
             objectName: "clearPosition"
             visible: dialog.overview && dialog.hasPoint
-            text: "Togli il punto per ora"
+            text: dialog.trLabel("Togli il punto per ora")
             onClicked: { dialog.close(); dialog.clearPoint() }
         }
         Option {
             objectName: "forgetNetwork"
             visible: !dialog.searching && !dialog.renaming && !dialog.candidate && dialog.known
-            text: dialog.deleting ? "Conferma eliminazione" : "Dimentica questa rete"
+            text: dialog.deleting ? dialog.trLabel("Conferma eliminazione") : dialog.trLabel("Dimentica questa rete")
             danger: true
             onClicked: {
                 if (!dialog.deleting) { dialog.deleting = true; return }
@@ -368,10 +374,10 @@ Basic.Popup {
                 dialog.clearPoint()
             }
         }
-        Text { visible: text.length > 0; text: dialog.error; font.pixelSize: 14; color: "#ffb9af" }
+        Text { visible: text.length > 0; text: dialog.trLabel(dialog.error); font.pixelSize: 14; color: dialog.tone("error") }
         Option {
             objectName: "closePosition"
-            text: dialog.searching ? "Indietro" : dialog.overview ? "Chiudi" : "Annulla"
+            text: dialog.searching ? dialog.trLabel("Indietro") : dialog.overview ? dialog.trLabel("Chiudi") : dialog.trLabel("Annulla")
             onClicked: dialog.searching ? dialog.stopSearch() : dialog.close()
         }
     }

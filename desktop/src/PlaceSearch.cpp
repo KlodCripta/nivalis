@@ -69,7 +69,7 @@ void PlaceSearch::search(const QString &query)
     const QUrl url = QUrl::fromEncoded("https://photon.komoot.io/api/?limit=5&q="
                                       + QUrl::toPercentEncoding(text));
     QNetworkRequest request(url);
-    request.setRawHeader("User-Agent", "Nivalis/0.0.1-dev (+https://github.com/KlodCripta/nivalis)");
+    request.setRawHeader("User-Agent", "Nivalis/0.1.0-alpha.2.1 (+https://github.com/KlodCripta/nivalis)");
     request.setRawHeader("Accept", "application/json, application/geo+json");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
     request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);

@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Lab 05: opt-in room presence for manually selected points.
+// Alpha 2.1: opt-in room presence for manually selected points.
 import QtQuick
+import "Language.js" as Lang
+import "Themes.js" as Themes
 import QtQuick.Controls.Basic as Basic
 import QtLocation
 import QtPositioning
 
 Window {
     id: win
+    readonly property bool english: prefs.english === true
+    readonly property string theme: prefs.theme || "Midnight"
+    readonly property color incomingColor: tone("incoming")
+    readonly property color outgoingColor: tone("outgoing")
+    readonly property color messageColor: tone("body")
+    function trLabel(s) { return english ? (Lang.translations[s] || s) : s }
+    function tone(role) { return Themes.value(theme, role) }
     required property var store
     required property var people
     property bool testMode: false
@@ -45,7 +54,26 @@ Window {
     property var session: null
     readonly property bool live: session !== null
     readonly property bool canSend: !live || (session.online && (chat > 0 || session.inFamily))
-    property var unread: [0,0,0,0]
+    property var desktop: null
+    readonly property var prefs: desktop ? desktop.options : ({})
+    readonly property var labels: people.map(n => localValue(prefs.aliases, n) || n)
+    function localValue(values, key) {
+        return values && typeof values[key] === "string" ? values[key] : ""
+    }
+    function portrait(i) { return localValue(prefs.photos, people[i]) }
+    Shortcut { sequence: "Ctrl+Q"; enabled: !!win.desktop; onActivated: win.desktop.quit() }
+    function settings() { if (desktop) desktop.settings() }
+    function managePoint() { positionDialog.present(null) }
+    Shortcut { sequence: "Ctrl+,"; enabled: !win.picking; onActivated: win.settings() }
+    Shortcut { sequence: "Ctrl+Tab"; onActivated: win.openChat((win.chat + 1) % win.people.length) }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.openChat((win.chat + win.people.length - 1) % win.people.length) }
+    property var unread: []
+    property bool loaded: false
+    function readActive() {
+        if (loaded && live && active && visible && visibility !== Window.Minimized && unread[chat]
+                && !positionDialog.visible && !shareDialog.visible
+                && store.markRead(chat)) countUnread(chat, 0)
+    }
     function countUnread(i, n) {
         const updated = unread.slice()
         updated[i] = n
@@ -64,7 +92,12 @@ Window {
         function onAppended(thread, record) {
             win.appendLocal(thread, record)
             if (thread === win.chat) Qt.callLater(win.last)
-            else if (record.sender > 0) win.countUnread(thread, win.unread[thread] + 1)
+            if (record.sender > 0) {
+                win.countUnread(thread, win.store.unread(thread))
+                win.readActive()
+                if (win.desktop && win.unread[thread] && Date.now() - Number(record.time) < 120000)
+                    win.desktop.notify(thread, win.labels[record.sender])
+            }
         }
         function onProgress(thread, mid, status) {
             const rows = win.threads[thread]
@@ -86,22 +119,29 @@ Window {
     height: Math.min(live ? 836 : 786, Screen.desktopAvailableHeight - 80)
     minimumWidth: 510
     minimumHeight: live ? 522 : 470
-    title: "Nivalis  ·  Lab 05  ·  " + (live ? session.address : "Demo locale")
-    color: "#0f192a"
+    title: "Nivalis  ·  Alpha 2.1  ·  " + (live ? session.address : win.trLabel("Demo locale"))
+    color: win.tone("canvas")
     readonly property var origin: QtPositioning.coordinate(45.4654, 9.1885)
-    readonly property var names: ["Famiglia", people[1], people[2], people[3]]
-    function ordinal(i) { return live ? Number(people[i].slice(-1)) - 1 : i }
-    readonly property var markerPalette: ["#71d9ff", "#d9a7ff", "#ffcb78", "#6ae4b7"]
-    readonly property var fills: ["#1265c1", "#8436bc", "#b65806", "#08735b"]
-    readonly property var colors: [markerPalette[ordinal(0)], markerPalette[ordinal(1)], markerPalette[ordinal(2)], markerPalette[ordinal(3)]]
-    readonly property var inks: [fills[ordinal(0)], fills[ordinal(1)], fills[ordinal(2)], fills[ordinal(3)]]
+    readonly property var names: [win.trLabel("Famiglia")].concat(labels.slice(1))
+    function ordinal(i) {
+        if (!live) return i
+        const n = people[i]
+        if (/^test[1-4]$/.test(n)) return Number(n.slice(-1)) - 1
+        return people.slice().sort().indexOf(n) % markerPalette.length
+    }
+    readonly property var markerPalette: [win.tone("accent"), win.tone("violet"), win.tone("orange"), win.tone("green"), win.tone("rose"), win.tone("indigo")]
+    readonly property var fills: ["#1265c1", "#8436bc", "#b65806", "#08735b", "#af3157", "#444abc"]
+    readonly property var colors: people.map((n,i) => markerPalette[ordinal(i)])
+    readonly property var inks: people.map((n,i) => fills[ordinal(i)])
     property int chat: 0
     property real portion: 0.51
     readonly property int usable: height - 202 - accountBar.height
-    readonly property var threads: [family,directOne,directTwo,directThree]
+    Component { id: threadFactory; ListModel {} }
+    property var threads: live ? [] : [family,directOne,directTwo,directThree]
     function loadHistory() {
+        if (live) threads = people.map(() => threadFactory.createObject(win))
+        unread = people.map((n,i) => live ? store.unread(i) : 0)
         for (let i = 0; i < threads.length; ++i) {
-            if (live) threads[i].clear()
             const saved = store.messages(i)
             for (const record of saved)
                 appendLocal(i, record)
@@ -115,7 +155,8 @@ Window {
         return Qt.formatDate(date, "yyyy-MM-dd")
     }
     property string today: dayKey(new Date())
-    onActiveChanged: if (active) today = dayKey(new Date())
+    onActiveChanged: if (active) { today = dayKey(new Date()); readActive() }
+    onVisibilityChanged: if (desktop && win.visibility === Window.Minimized) desktop.hideToTray()
     Timer {
         interval: 30000
         running: win.visible
@@ -123,13 +164,13 @@ Window {
         onTriggered: win.today = win.dayKey(new Date())
     }
     function dayLabel(key, current) {
-        if (!key || key === "demo") return "Esempio"
-        if (key === current) return "Oggi"
+        if (!key || key === "demo") return win.trLabel("Esempio")
+        if (key === current) return win.trLabel("Oggi")
         const parts = key.split("-").map(Number)
         const day = new Date(parts[0], parts[1] - 1, parts[2], 12)
         const next = new Date(parts[0], parts[1] - 1, parts[2] + 1, 12)
-        if (dayKey(next) === current) return "Ieri"
-        return day.toLocaleDateString(Qt.locale("it_IT"), "d MMMM yyyy")
+        if (dayKey(next) === current) return win.trLabel("Ieri")
+        return day.toLocaleDateString(Qt.locale(english ? "en_GB" : "it_IT"), "d MMMM yyyy")
     }
     function deliveryMark(state) {
         switch (state) {
@@ -154,18 +195,29 @@ Window {
         writeError = !store.saveDraft(chat, input.text)
         return !writeError
     }
-    Component.onCompleted: { loadHistory(); applyProfile() }
-    onClosing: event => { event.accepted = flushDraft() || input.text.length === 0 }
+    Component.onCompleted: { loadHistory(); loaded = true; readActive(); applyProfile() }
+    function prepareExit(): bool {
+        return flushDraft() || input.text.length === 0
+    }
+    onClosing: event => {
+        event.accepted = prepareExit() && (!desktop || desktop.closeRequested())
+    }
 
     readonly property bool compact: width < 670
     function last() { history.positionViewAtEnd() }
+    function revealTab() {
+        const left = chat * tabs.tabWidth
+        const maxX = Math.max(0, tabScroll.contentWidth - tabs.width)
+        tabScroll.contentX = Math.max(0, Math.min(maxX, left, Math.max(tabScroll.contentX, left + tabs.tabWidth - tabs.width)))
+    }
     function openChat(i) {
         if (i < 0 || i >= threads.length) return
         if (!flushDraft()) return
         chat = i
         if (live && i > 0) focusPoint(i)
         else if (live && pointCount && !picking) resetMap()
-        countUnread(i, 0)
+        readActive()
+        revealTab()
         input.text = store.draft(i)
         input.cursorPosition = input.text.length
         input.forceActiveFocus()
@@ -275,8 +327,8 @@ Window {
         focus: true
         background: Rectangle {
             radius: 10
-            color: "#16283e"
-            border.color: "#47617f"
+            color: win.tone("menu")
+            border.color: win.tone("border")
         }
         function showAt(item, x, y) {
             const p = item.mapToItem(win.contentItem, x, y)
@@ -292,12 +344,12 @@ Window {
         contentItem: Text {
             text: option.text
             textFormat: Text.PlainText
-            color: option.enabled ? "#f4f8ff" : "#899db4"
+            color: option.enabled ? win.tone("text") : win.tone("disabledText")
             font.pixelSize: 14
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
-            color: option.highlighted || option.hovered ? "#2d4d70" : "transparent"
+            color: option.highlighted || option.hovered ? win.tone("menuHover") : "transparent"
             radius: 6
         }
     }
@@ -318,17 +370,17 @@ Window {
     ContextPopup {
         id: draftMenu
         objectName: "draftMenu"
-        Choice { text: "Taglia"; enabled: input.selectionStart !== input.selectionEnd; onTriggered: input.cut() }
-        Choice { text: "Copia"; enabled: input.selectionStart !== input.selectionEnd; onTriggered: input.copy() }
-        Choice { text: "Incolla"; enabled: input.canPaste; onTriggered: input.paste() }
-        Choice { text: "Seleziona tutto"; enabled: input.length > 0; onTriggered: input.selectAll() }
+        Choice { text: win.trLabel("Taglia"); enabled: input.selectionStart !== input.selectionEnd; onTriggered: input.cut() }
+        Choice { text: win.trLabel("Copia"); enabled: input.selectionStart !== input.selectionEnd; onTriggered: input.copy() }
+        Choice { text: win.trLabel("Incolla"); enabled: input.canPaste; onTriggered: input.paste() }
+        Choice { text: win.trLabel("Seleziona tutto"); enabled: input.length > 0; onTriggered: input.selectAll() }
     }
     ContextPopup {
         id: passwordMenu
         objectName: "passwordMenu"
-        Choice { text: "Incolla"; enabled: secret.canPaste; onTriggered: secret.paste() }
-        Choice { text: "Seleziona tutto"; enabled: secret.length > 0; onTriggered: secret.selectAll() }
-        Choice { text: "Svuota campo"; enabled: secret.length > 0; onTriggered: secret.clear() }
+        Choice { text: win.trLabel("Incolla"); enabled: secret.canPaste; onTriggered: secret.paste() }
+        Choice { text: win.trLabel("Seleziona tutto"); enabled: secret.length > 0; onTriggered: secret.selectAll() }
+        Choice { text: win.trLabel("Svuota campo"); enabled: secret.length > 0; onTriggered: secret.clear() }
     }
     // A clipboard helper for plain text only. It never receives password data.
     TextEdit {
@@ -348,9 +400,9 @@ Window {
         objectName: "messageMenu"
         property string body
         property string excerpt
-        Choice { text: "Copia messaggio"; onTriggered: clipWriter.put(messageMenu.body) }
+        Choice { text: win.trLabel("Copia messaggio"); onTriggered: clipWriter.put(messageMenu.body) }
         Choice {
-            text: "Copia selezione"
+            text: win.trLabel("Copia selezione")
             enabled: messageMenu.excerpt.length > 0
             onTriggered: clipWriter.put(messageMenu.excerpt)
         }
@@ -363,12 +415,12 @@ Window {
         width: 246
         Choice {
             objectName: "setHere"
-            text: "Imposta qui la posizione del PC"
+            text: win.trLabel("Imposta qui la posizione del PC")
             enabled: !!mapMenu.location && mapMenu.location.isValid
             onTriggered: positionDialog.present(mapMenu.location)
         }
         Choice {
-            text: "Copia coordinate"
+            text: win.trLabel("Copia coordinate")
             enabled: !!mapMenu.location && mapMenu.location.isValid
             onTriggered: {
                 const p = mapMenu.location
@@ -376,33 +428,38 @@ Window {
             }
         }
         Choice {
-            text: "Centra qui"
+            text: win.trLabel("Centra qui")
             enabled: !!mapMenu.location && mapMenu.location.isValid
             onTriggered: map.center = mapMenu.location
         }
-        Choice { text: "Ricentra mappa"; onTriggered: win.resetMap() }
+        Choice { text: win.trLabel("Ricentra mappa"); onTriggered: win.resetMap() }
     }
 
     component Action: Rectangle {
         id: act
         required property string label
         property bool highlight: false
+        property string hint: ""
+        Basic.ToolTip.visible: hint.length > 0 && mouse.containsMouse
+        Basic.ToolTip.text: hint
+        Basic.ToolTip.delay: 450
         signal run()
         activeFocusOnTab: true
         height: 36
         width: Math.max(36, caption.implicitWidth + 22)
         radius: 9
-        color: !enabled ? "#21344d" : mouse.pressed ? "#37658b" :
-               highlight ? (mouse.containsMouse ? "#a3e6ff" : "#71d9ff") :
-               mouse.containsMouse ? "#304c69" : "#20354d"
-        border.color: activeFocus ? "white" : "transparent"
+        color: !enabled ? win.tone("disabled") :
+               highlight ? (mouse.containsMouse ? win.tone("primaryHover") : win.tone("primary")) :
+               mouse.pressed ? win.tone("pressed") :
+               mouse.containsMouse ? win.tone("hover") : win.tone("button")
+        border.color: activeFocus ? win.tone("focus") : win.theme === "Snow" ? win.tone("border") : "transparent"
         Text {
             id: caption
             anchors.centerIn: parent
             text: act.label
             font.pixelSize: text.length === 1 ? 21 : 14
             font.weight: Font.DemiBold
-            color: !act.enabled ? "#8ea6be" : act.highlight ? "#0e263d" : "#e4f3ff"
+            color: !act.enabled ? win.tone("disabledText") : act.highlight ? win.tone("primaryText") : win.tone("buttonText")
         }
         Accessible.role: Accessible.Button
         Accessible.name: label
@@ -419,6 +476,7 @@ Window {
     }
     Basic.Popup {
         id: shareDialog
+        onVisibleChanged: if (!visible) win.readActive()
         objectName: "shareDialog"
         parent: win.contentItem
         anchors.centerIn: parent
@@ -426,31 +484,31 @@ Window {
         modal: true
         focus: true
         padding: 21
-        background: Rectangle { radius: 16; color: "#142238"; border.color: "#395773" }
+        background: Rectangle { radius: 16; color: win.tone("panel"); border.color: win.tone("border") }
         contentItem: Column {
             spacing: 15
-            Text { text: "Condividere con Famiglia?"; font.pixelSize: 20; font.bold: true; color: "#ffffff" }
+            Text { text: win.trLabel("Condividere con Famiglia?"); font.pixelSize: 20; font.bold: true; color: win.tone("text") }
             Text {
                 width: parent.width; wrapMode: Text.Wrap
-                color: "#d8e7f8"; font.pixelSize: 15
-                text: "Tutti i presenti nella stanza, anche chi entra dopo, possono vedere questo punto finché lo condividi. Il server riceve coordinate e orario ogni minuto."
+                color: win.tone("text"); font.pixelSize: 15
+                text: win.trLabel("Tutti i presenti nella stanza, anche chi entra dopo, possono vedere questo punto finché lo condividi. Il server riceve coordinate e orario ogni minuto.")
             }
             Text {
                 width: parent.width; wrapMode: Text.Wrap
-                font.pixelSize: 14; color: "#91e5ff"
-                text: "Punto manuale  ·  " + (win.pcPoint ? win.pcPoint.latitude.toFixed(5) + ", " + win.pcPoint.longitude.toFixed(5) : "")
+                font.pixelSize: 14; color: win.tone("accent")
+                text: win.trLabel("Punto manuale  ·  ") + (win.pcPoint ? win.pcPoint.latitude.toFixed(5) + ", " + win.pcPoint.longitude.toFixed(5) : "")
             }
             Text {
                 width: parent.width; wrapMode: Text.Wrap
-                font.pixelSize: 14; color: "#b9cde0"
-                text: "Se cambi punto, profilo Wi-Fi o ti disconnetti, la condivisione si ferma. Usa solo luoghi di prova."
+                font.pixelSize: 14; color: win.tone("muted")
+                text: win.trLabel("Se cambi punto, profilo Wi-Fi o ti disconnetti, la condivisione si ferma. Usa solo luoghi di prova.")
             }
             Row {
                 anchors.right: parent.right; spacing: 10
-                Action { label: "Annulla"; onRun: shareDialog.close() }
+                Action { label: win.trLabel("Annulla"); onRun: shareDialog.close() }
                 Action {
                     objectName: "confirmShare"
-                    label: "Condividi punto"; highlight: true
+                    label: win.trLabel("Condividi punto"); highlight: true
                     enabled: win.live && win.session.inFamily && !!win.pcPoint
                     onRun: {
                         if (enabled && shareDialog.opened)
@@ -463,6 +521,9 @@ Window {
     }
     PositionDialog {
         id: positionDialog
+        onVisibleChanged: if (!visible) win.readActive()
+        english: win.english
+        theme: win.theme
         parent: win.contentItem
         store: win.store
         placeSearch: win.placeSearch
@@ -494,7 +555,7 @@ Window {
     Rectangle {
         id: header
         visible: !win.picking
-        color: "#142238"
+        color: win.tone("panel")
         width: parent.width; height: 60
         Image {
             x: 15; y: 9; width: 42; height: 42
@@ -504,38 +565,48 @@ Window {
         }
         Text {
             x: 67; anchors.verticalCenter: parent.verticalCenter
-            visible: win.width >= 600
-            text: "Nivalis"; font.pixelSize: 24; font.bold: true; color: "#f7fbff"
+            visible: win.width >= 670
+            text: "Nivalis"; font.pixelSize: 24; font.bold: true; color: win.tone("brand")
         }
         Row {
-            anchors.right: tools.left; anchors.rightMargin: 20
+            anchors.right: tools.left; anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             spacing: 7
-            Rectangle { width: 8; height: 8; radius: 4; color: win.live && win.session.online ? "#6ae4b7" : "#f1be74"; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: win.live ? win.people[0] : win.compact ? "Demo" : "Demo locale"; font.pixelSize: 14; color: "#dce9f7" }
+            Rectangle { width: 8; height: 8; radius: 4; color: win.live && win.session.online ? win.tone("green") : win.tone("offline"); anchors.verticalCenter: parent.verticalCenter }
+            Image { width: 22; height: 22; visible: source.toString().length > 0 && win.width > 700; source: win.portrait(0) }
+            Text { text: win.live ? win.labels[0] : win.compact ? "Demo" : win.trLabel("Demo locale");
+                textFormat: Text.PlainText; width: Math.min(implicitWidth, Math.max(0, tools.x - (win.compact ? 100 : 230))); elide: Text.ElideRight; font.pixelSize: 14; color: win.tone("text") }
         }
         Row {
             id: tools
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 6
             Action {
+                objectName: "settingsButton"
+                label: "⚙"
+                hint: win.trLabel("Impostazioni") + "  (Ctrl+,)"
+                Accessible.name: win.trLabel("Impostazioni")
+                visible: !!win.desktop
+                onRun: win.settings()
+            }
+            Action {
                 objectName: "positionButton"
-                label: "Posizione PC"
+                label: win.trLabel("Posizione PC")
                 onRun: positionDialog.present(null)
             }
             Action { label: "−"; onRun: map.zoomLevel = Math.max(2, Math.round(map.zoomLevel)-1) }
             Action { label: "+"; onRun: map.zoomLevel = Math.min(19, Math.round(map.zoomLevel)+1) }
-            Action { label: "Ricentra"; onRun: win.resetMap() }
+            Action { label: win.trLabel("Ricentra"); onRun: win.resetMap() }
         }
     }
     Rectangle {
         visible: win.picking
-        width: win.width; height: header.height; color: "#142238"
+        width: win.width; height: header.height; color: win.tone("panel")
         Text {
             x: 14; anchors.verticalCenter: parent.verticalCenter
             width: pickingTools.x - 24; wrapMode: Text.Wrap
-            text: win.pickSuggestion ? "Verifica il punto sotto il mirino" : "Sposta la mappa sotto il mirino"
-            color: "#e5f7ff"; font.pixelSize: 15; font.bold: true
+            text: win.pickSuggestion ? win.trLabel("Verifica il punto sotto il mirino") : win.trLabel("Sposta la mappa sotto il mirino")
+            color: win.tone("text"); font.pixelSize: 15; font.bold: true
         }
         Row {
             id: pickingTools
@@ -543,10 +614,10 @@ Window {
             anchors.verticalCenter: parent.verticalCenter; spacing: 6
             Action { label: "−"; onRun: map.zoomLevel = Math.max(2, Math.round(map.zoomLevel)-1) }
             Action { label: "+"; onRun: map.zoomLevel = Math.min(19, Math.round(map.zoomLevel)+1) }
-            Action { label: "Annulla"; onRun: win.cancelPick() }
+            Action { label: win.trLabel("Annulla"); onRun: win.cancelPick() }
             Action {
                 objectName: "pickCenter"
-                label: "Avanti"; highlight: true; enabled: map.mapReady && map.center.isValid
+                label: win.trLabel("Avanti"); highlight: true; enabled: map.mapReady && map.center.isValid
                 onRun: {
                     win.picking = false
                     positionDialog.present(map.center, win.pickSuggestion)
@@ -560,7 +631,7 @@ Window {
         width: win.width
         height: win.live ? 52 : 0
         y: header.height
-        color: "#1d3148"
+        color: win.tone("bar")
         visible: win.live
         Text {
             x: 16
@@ -570,10 +641,10 @@ Window {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             text: !win.live ? "" : win.session.online
-                  ? (win.session.shareError || (win.sharing ? "Posizione condivisa · Famiglia" :
-                    (win.width < 754 ? "Connesso" : win.session.address + "   ·   Connesso con TLS")))
-                  : win.session.status
-            color: win.live && win.session.online ? "#6ae4b7" : "#ffe1aa"
+                  ? (win.trLabel(win.session.shareError) || (win.sharing ? win.trLabel("Posizione condivisa · Famiglia") :
+                    (win.width < 754 ? win.trLabel("Connesso") : win.session.address + win.trLabel("   ·   Connesso con TLS"))))
+                  : win.trLabel(win.session.status)
+            color: win.live && win.session.online ? win.tone("green") : win.tone("warningText")
         }
         Rectangle {
             id: secretBox
@@ -581,11 +652,11 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(280, win.width * 0.38)
             height: 36; radius: 8
-            color: "#101e31"; border.color: secret.activeFocus ? "#71d9ff" : "#485f79"
+            color: win.tone("password"); border.color: secret.activeFocus ? win.tone("accent") : win.tone("border")
             visible: win.live && !win.session.online && !win.session.busy
             Text {
                 anchors.verticalCenter: parent.verticalCenter; x: 12
-                text: "Password XMPP"; color: "#adc2d7"; font.pixelSize: 14
+                text: win.prefs.waiting ? win.trLabel("Portachiavi…") : win.prefs.saved ? win.trLabel("Password salvata") : win.trLabel("Password XMPP"); color: win.tone("muted"); font.pixelSize: 14
                 visible: !secret.text.length
             }
             TextInput {
@@ -593,10 +664,10 @@ Window {
                 objectName: "passwordInput"
                 anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
                 verticalAlignment: TextInput.AlignVCenter
-                activeFocusOnTab: true; color: "white"; clip: true
+                activeFocusOnTab: true; color: win.tone("text"); clip: true
                 echoMode: TextInput.Password
                 inputMethodHints: Qt.ImhHiddenText | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
-                Accessible.name: "Password XMPP"
+                Accessible.name: win.trLabel("Password XMPP")
                 persistentSelection: passwordMenu.visible
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Menu ||
@@ -615,11 +686,13 @@ Window {
             anchors.right: loginButton.left; anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             visible: win.live && win.session.inFamily
-            enabled: visible && (win.sharing || (!!win.pcPoint && !win.picking))
-            label: win.sharing ? "Interrompi" : "Condividi punto"
+            enabled: visible && (win.sharing || !win.picking)
+            label: win.sharing ? win.trLabel("Interrompi") : win.pcPoint ? win.trLabel("Condividi punto") : win.trLabel("Scegli un punto")
+            hint: win.sharing ? win.trLabel("Interrompi condivisione") : win.trLabel("Condividere con Famiglia?")
             highlight: win.sharing
             onRun: {
                 if (win.sharing) win.session.stopSharing()
+                else if (!win.pcPoint) positionDialog.present(null)
                 else if (enabled) shareDialog.open()
             }
         }
@@ -629,16 +702,17 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             highlight: win.live && !win.session.online
             width: 116
-            enabled: win.live && (win.session.online || win.session.busy || secret.text.length > 0)
-            label: !win.live ? "" : win.session.online ? "Disconnetti" : win.session.busy ? "Annulla" : "Accedi"
+            enabled: win.live && (win.session.online || win.session.busy || (!win.prefs.waiting && (secret.text.length > 0 || !!win.prefs.saved)))
+            label: !win.live ? "" : win.session.online ? win.trLabel("Disconnetti") : win.session.busy ? win.trLabel("Annulla") : win.trLabel("Accedi")
             onRun: {
                 if (win.session.online || win.session.busy) win.session.logout()
+                else if (win.desktop) win.desktop.login(secret.text)
                 else win.session.login(secret.text)
                 secret.clear()
             }
         }
     }
-    function markerOwner(i) { return live ? people.indexOf("test" + (i + 1)) : i }
+    Component { id: markerFactory; Marker {} }
     // Work in screen pixels. Changing the zoom can separate nearby points.
     // Only the callout moves, never the coordinate used for sharing or centering.
     function arrangePins(pins) {
@@ -654,7 +728,7 @@ Window {
             groups.push({items: [{id: pin.person, x: p.x, y: p.y, w: w}],
                          x: p.x - w / 2, y: p.y - 21, w: w})
         }
-        // Merging two rows can create another collision. At most three merges.
+        // Merging two rows can create another collision.
         for (let i = 0; i < groups.length; ++i) {
             const a = groups[i]
             for (let j = i + 1; j < groups.length; ++j) {
@@ -663,7 +737,7 @@ Window {
                         b.x + b.w + gap <= a.x) continue
                 const row = a.items.concat(b.items).sort((l,r) => l.x - r.x || l.id - r.id)
                 // Cap only the widest labels, reusing spare room from short ones.
-                let free = map.width - gap * (row.length + 1)
+                let free = Math.max(48 * row.length, map.width - gap * (row.length + 1))
                 let limit = free
                 const widths = row.map(p => p.w).sort((l,r) => l-r)
                 for (let k = 0; k < widths.length; ++k) {
@@ -687,6 +761,18 @@ Window {
         }
         for (const group of groups) {
             if (group.items.length === 1) continue
+            const columns = Math.max(1, Math.floor((map.width - gap) / (80 + gap)))
+            if (group.items.length > columns) {
+                const rows = Math.ceil(group.items.length / columns)
+                const cell = Math.floor((map.width - gap) / columns)
+                const y = Math.max(2, Math.min(group.y, map.height - rows * (h + 3)))
+                group.items.forEach((p,k) => {
+                    const x = gap + (k % columns) * cell
+                    const top = y + Math.floor(k / columns) * (h + 3)
+                    layout[p.id] = {anchor: Qt.point(p.x - x, p.y - top), width: cell - gap}
+                })
+                continue
+            }
             let x = group.x
             for (const p of group.items) {
                 const w = Math.min(group.limit, p.w)
@@ -740,7 +826,8 @@ Window {
                 color: win.inks[pin.person]
                 border.color: pin.chosen ? "#80edff" : "#ffffff"
                 border.width: pin.chosen ? 5 : 3
-                Text { text: win.live ? pin.nickname.slice(-1) : pin.nickname[0]; anchors.centerIn: parent; color: "white"; font.pixelSize: 19; font.bold: true }
+                Image { id: avatar; anchors.centerIn: parent; width: 32; height: 32; source: win.portrait(pin.person) }
+                Text { visible: avatar.status !== Image.Ready; text: /^test[1-4]$/.test(pin.nickname) ? pin.nickname.slice(-1) : win.labels[pin.person][0].toUpperCase(); anchors.centerIn: parent; color: "white"; font.pixelSize: 19; font.bold: true }
             }
             Rectangle {
                 y: parent.above ? 2 : 43; anchors.horizontalCenter: parent.horizontalCenter
@@ -748,7 +835,7 @@ Window {
                 color: pin.chosen ? "#88e8ff" : "#f0112034"
                 Text {
                     id: who; anchors.centerIn: parent
-                    text: pin.person === 0 ? win.pcCaption : pin.nickname +
+                    text: pin.person === 0 ? win.pcCaption : win.labels[pin.person] +
                           (pin.point ? " · " + Qt.formatTime(new Date(Number(pin.point.time)), "HH:mm") : "")
                     textFormat: Text.PlainText
                     width: Math.min(implicitWidth, pin.sourceItem.width - 14)
@@ -771,7 +858,7 @@ Window {
         copyrightsVisible: false
         plugin: Plugin {
             name: win.testMode ? "itemsoverlay" : "osm"
-            PluginParameter { name: "osm.useragent"; value: "Nivalis/0.0.1-dev (+https://github.com/KlodCripta/nivalis)" }
+            PluginParameter { name: "osm.useragent"; value: "Nivalis/0.1.0-alpha.2.1 (+https://github.com/KlodCripta/nivalis)" }
             PluginParameter { name: "osm.mapping.providersrepository.disabled"; value: true }
             PluginParameter { name: "osm.mapping.prefetching_style"; value: "NoPrefetching" }
             PluginParameter { name: "osm.mapping.custom.host"; value: "https://tile.openstreetmap.org/" }
@@ -783,7 +870,18 @@ Window {
             if (tileMap.style === MapType.CustomMap) activeMapType = tileMap
             else console.warn("Nivalis: tipo di mappa personalizzato assente")
         }
-        Component.onCompleted: { chooseMap(); win.resetMap() }
+        property var pins: []
+        Component.onCompleted: {
+            const samples = [[45.4713,9.1747],[45.4709,9.2018],[45.4616,9.1990],[45.4619,9.1785]]
+            pins = win.people.map((n,i) => {
+                const xy = samples[i % samples.length]
+                const pin = markerFactory.createObject(map, {person:i, sample:QtPositioning.coordinate(xy[0], xy[1])})
+                map.addMapItem(pin)
+                return pin
+            })
+            chooseMap()
+            win.resetMap()
+        }
         onSupportedMapTypesChanged: chooseMap()
         center: win.origin
         zoomLevel: 14
@@ -793,20 +891,16 @@ Window {
         readonly property var pinLayout: {
             // fromCoordinate() depends on the viewport, including pan and zoom.
             if (!mapReady || !center.isValid || zoomLevel < 0 || width < 1 || height < 1) return {}
-            return win.arrangePins([pinA, pinB, pinC, pinD])
+            return win.arrangePins(pins)
         }
-        Marker { id: pinA; person: win.markerOwner(0); sample: QtPositioning.coordinate(45.4713,9.1747) }
-        Marker { id: pinB; person: win.markerOwner(1); sample: QtPositioning.coordinate(45.4709,9.2018) }
-        Marker { id: pinC; person: win.markerOwner(2); sample: QtPositioning.coordinate(45.4616,9.1990) }
-        Marker { id: pinD; person: win.markerOwner(3); sample: QtPositioning.coordinate(45.4619,9.1785) }
     }
     Rectangle {
         visible: win.picking
         anchors.centerIn: map
         width: 32; height: 32; radius: 16
         color: "#bb142238"; border.color: "white"; border.width: 2
-        Rectangle { anchors.centerIn: parent; width: 20; height: 2; color: "#71d9ff" }
-        Rectangle { anchors.centerIn: parent; height: 20; width: 2; color: "#71d9ff" }
+        Rectangle { anchors.centerIn: parent; width: 20; height: 2; color: win.tone("accent") }
+        Rectangle { anchors.centerIn: parent; height: 20; width: 2; color: win.tone("accent") }
     }
     MouseArea {
         anchors.fill: map
@@ -837,22 +931,22 @@ Window {
     Rectangle {
         id: strip
         anchors.top: map.bottom; width: win.width; height: 26
-        color: "#1d3148"
+        color: win.tone("bar")
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            color: win.writeError ? "#ffb9af" : "#c5daec"; font.pixelSize: 12
-            text: win.writeError ? "Errore di salvataggio" : map.error !== Map.NoError ? map.errorString
-                  : win.picking ? "Scegli un punto"
-                  : (win.pcPoint ? win.pointInfo : "Posizione PC assente") +
-                    (win.live ? "" : (win.compact ? " · demo" : " · altri simulati")) +
+            color: win.writeError ? win.tone("error") : win.tone("muted"); font.pixelSize: 12
+            text: win.writeError ? win.trLabel("Errore di salvataggio") : map.error !== Map.NoError ? map.errorString
+                  : win.picking ? win.trLabel("Scegli un punto")
+                  : (win.pcPoint ? win.pointInfo : win.trLabel("Posizione PC assente")) +
+                    (win.live ? "" : (win.compact ? " · demo" : win.trLabel(" · altri simulati"))) +
                     (win.width < 840 ? "" : "   ·   Zoom " + Number(map.zoomLevel.toFixed(2)))
             width: parent.width/2 - 48; elide: Text.ElideRight
         }
-        Rectangle { anchors.centerIn: parent; width: 48; height: 4; radius: 2; color: split.containsMouse || split.pressed ? "#72dafa" : "#7995ac" }
+        Rectangle { anchors.centerIn: parent; width: 48; height: 4; radius: 2; color: split.containsMouse || split.pressed ? win.tone("accent") : "#7995ac" }
         MouseArea {
             id: split
-            width: 100; height: parent.height; anchors.centerIn: parent
+            width: 78; height: parent.height; anchors.centerIn: parent
             cursorShape: Qt.SplitVCursor; hoverEnabled: true
             property real offset
             onPressed: ev => offset = ev.y
@@ -864,41 +958,94 @@ Window {
             }
             onDoubleClicked: win.portion = 0.51
         }
-        Text {
+        Attribution {
+            objectName: "mapAttribution"
             anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-            text: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
-            linkColor: "#c9e6ff"; font.pixelSize: 12
-            onLinkActivated: link => Qt.openUrlExternally(link)
+            theme: win.theme
         }
     }
     Rectangle {
         id: tabs
         anchors.top: strip.bottom; width: win.width; height: 48
-        color: "#142238"
-        Row {
+        color: win.tone("panel")
+        readonly property real tabWidth: Math.max(120, width / win.names.length)
+        onWidthChanged: if (win.loaded) Qt.callLater(win.revealTab)
+        Flickable {
+            id: tabScroll
             anchors.fill: parent
-            Repeater {
-                model: win.names
-                delegate: Rectangle {
-                    id: tab
-                    required property int index
-                    required property string modelData
-                    property bool current: win.chat === index
-                    height: tabs.height; width: tabs.width / 4
-                    activeFocusOnTab: true
-                    color: hit.containsMouse || activeFocus ? "#263d55" : current ? "#1c324b" : "transparent"
-                    Accessible.name: modelData
-                    Accessible.role: Accessible.PageTab
-                    Accessible.onPressAction: win.openChat(index)
-                    Keys.onReturnPressed: win.openChat(index)
-                    Keys.onSpacePressed: win.openChat(index)
-                    Row {
-                        anchors.centerIn: parent; spacing: 8
-                        Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: win.colors[tab.index] }
-                        Text { text: tab.modelData + (tab.index > 0 && win.points[tab.modelData] ? "  ⌖" : "") + (win.unread[tab.index] ? "  (" + win.unread[tab.index] + ")" : ""); textFormat: Text.PlainText; width: Math.min(implicitWidth, tab.width - 30); elide: Text.ElideRight; color: tab.current ? "#ffffff" : "#c3cee0"; font.pixelSize: 15; font.bold: tab.current }
+            clip: true
+            contentWidth: tabs.tabWidth * win.names.length
+            contentHeight: height
+            boundsBehavior: Flickable.StopAtBounds
+            Basic.ScrollBar.horizontal: Basic.ScrollBar {
+                policy: tabScroll.contentWidth > tabs.width + 0.1 ? Basic.ScrollBar.AlwaysOn : Basic.ScrollBar.AlwaysOff
+                contentItem: Rectangle { implicitHeight: 5; radius: 2; color: "#7995ac" }
+            }
+            WheelHandler {
+                onWheel: event => tabScroll.contentX = Math.max(0, Math.min(tabScroll.contentWidth - tabScroll.width,
+                    tabScroll.contentX - (event.angleDelta.y || event.angleDelta.x)))
+            }
+            Row {
+                Repeater {
+                    model: win.names
+                    delegate: Rectangle {
+                        id: tab
+                        required property int index
+                        required property string modelData
+                        property bool current: win.chat === index
+                        height: tabs.height; width: tabs.tabWidth
+                        activeFocusOnTab: true
+                        color: hit.containsMouse || activeFocus ? win.tone("tabHover") : current ? win.tone("tabActive") : "transparent"
+                        Accessible.name: modelData
+                        Accessible.role: Accessible.PageTab
+                        Accessible.onPressAction: win.openChat(index)
+                        Keys.onReturnPressed: win.openChat(index)
+                        Keys.onSpacePressed: win.openChat(index)
+                        readonly property bool present: index > 0 && win.live && win.session.present.indexOf(win.people[index]) >= 0
+                        Basic.ToolTip.visible: hit.containsMouse
+                        Basic.ToolTip.delay: 450
+                        Basic.ToolTip.text: !index || !win.live ? modelData : win.people[index] +
+                            (present ? win.trLabel(" · Nel gruppo") : win.trLabel(" · Assente dal gruppo"))
+                        Row {
+                            anchors.centerIn: parent; spacing: 5
+                            Image { id: thumb; source: tab.index ? win.portrait(tab.index) : ""; visible: status === Image.Ready && (tab.width >= 150 || !badge.visible); width: 26; height: 26 }
+                            Rectangle {
+                                width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter
+                                color: tab.present || !win.live || !tab.index ? win.colors[tab.index] : "transparent"
+                                border.color: win.colors[tab.index]; border.width: 2
+                            }
+                            Text {
+                                text: tab.modelData; textFormat: Text.PlainText
+                                width: Math.min(implicitWidth, Math.max(24, tab.width - 28 - (thumb.visible ? 31 : 0) - badge.width - (marker.visible ? marker.width + 5 : 0)))
+                                elide: Text.ElideRight; color: tab.current ? win.tone("text") : win.tone("muted")
+                                font.pixelSize: 15; font.bold: tab.current; anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                id: marker
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: tab.index > 0 && !!win.points[win.people[tab.index]]
+                                text: "⌖"; color: win.tone("text"); font.pixelSize: 15
+                            }
+                            Rectangle {
+                                id: badge
+                                objectName: "unread-" + tab.index
+                                visible: (win.unread[tab.index] || 0) > 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: visible ? Math.max(20, counter.implicitWidth + 10) : 0
+                                height: 20; radius: 10
+                                color: win.colors[tab.index]
+                                Text {
+                                    id: counter
+                                    anchors.centerIn: parent
+                                    text: win.unread[tab.index] > 99 ? "99+" : String(win.unread[tab.index] || 0)
+                                    color: win.theme === "Snow" ? "white" : "#08182b"
+                                    font.pixelSize: 12; font.bold: true
+                                }
+                            }
+                        }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 3; color: win.colors[tab.index]; visible: tab.current }
+                        MouseArea { id: hit; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true; onClicked: win.openChat(tab.index) }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 3; color: win.colors[tab.index]; visible: tab.current }
-                    MouseArea { id: hit; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true; onClicked: win.openChat(tab.index) }
                 }
             }
         }
@@ -910,12 +1057,12 @@ Window {
         anchors.top: tabs.bottom
         visible: win.live && win.chat === 0 && win.session.online
         height: visible ? 28 : 0
-        color: win.live && win.session.inFamily ? "#122e36" : "#332b25"
+        color: win.live && win.session.inFamily ? win.tone("status") : win.tone("warning")
         Text {
             anchors.centerIn: parent
             font.pixelSize: 13
-            color: win.live && win.session.inFamily ? "#83e9c6" : "#ffe1aa"
-            text: win.live ? win.session.familyStatus + (win.pointCount ? "   ·   Punti ricevuti: " + win.pointCount : "") : ""
+            color: win.live && win.session.inFamily ? win.tone("statusText") : win.tone("warningText")
+            text: win.live ? win.trLabel(win.session.familyStatus) + (win.pointCount ? win.trLabel("   ·   Punti ricevuti: ") + win.pointCount : "") : ""
         }
     }
     ListView {
@@ -928,7 +1075,7 @@ Window {
         header: Item { width: 1; height: 12 }
         footer: Item { width: 1; height: 12 }
         boundsBehavior: Flickable.StopAtBounds
-        model: win.threads[win.chat]
+        model: win.threads[win.chat] || null
         section.property: "day"
         section.criteria: ViewSection.FullString
         section.delegate: Item {
@@ -936,7 +1083,7 @@ Window {
             width: history.width
             height: 34
             Rectangle {
-                height: 1; color: "#2b425b"
+                height: 1; color: win.tone("divider")
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left; anchors.leftMargin: 20
                 anchors.right: dayText.left; anchors.rightMargin: 14
@@ -947,10 +1094,10 @@ Window {
                 anchors.centerIn: parent
                 text: win.dayLabel(parent.section, win.today)
                 font.pixelSize: 13; font.weight: Font.DemiBold
-                color: "#a9c5df"
+                color: win.tone("muted")
             }
             Rectangle {
-                height: 1; color: "#2b425b"
+                height: 1; color: win.tone("divider")
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: dayText.right; anchors.leftMargin: 14
                 anchors.right: parent.right; anchors.rightMargin: 20
@@ -970,16 +1117,19 @@ Window {
                                 author.visible ? author.implicitWidth : 0, info.implicitWidth))
                 height: msg.y + msg.height + 3 + info.implicitHeight + 7
                 x: line.mine ? line.width-width-18 : 18
-                color: line.mine ? "#19599e" : "#25364e"; radius: 13
+                color: line.mine ? win.outgoingColor : win.incomingColor
+                radius: win.theme === "Midnight" ? 13 : 10
+                border.width: win.theme === "Midnight" ? 0 : 1
+                border.color: win.tone(line.mine ? "outgoingBorder" : "incomingBorder")
                 Text {
                     id: author
                     visible: !line.mine
                     x: 14; y: 8
                     width: parent.width - 28
                     elide: Text.ElideRight
-                    text: win.names[line.sender]; textFormat: Text.PlainText
+                    text: line.sender < 0 ? win.trLabel("Contatto rimosso") : win.names[line.sender]; textFormat: Text.PlainText
                     font.pixelSize: 13; font.weight: Font.DemiBold
-                    color: win.colors[line.sender]
+                    color: line.sender < 0 ? win.tone("muted") : win.colors[line.sender]
                 }
                 Row {
                     id: info
@@ -989,7 +1139,7 @@ Window {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: line.stamp; font.pixelSize: 12
-                        color: line.mine ? "#d9efff" : "#acbed7"
+                        color: line.mine ? win.tone("outgoingTime") : win.tone("timestamp")
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -1000,14 +1150,14 @@ Window {
                         font.pixelSize: 14
                         font.bold: true
                         font.letterSpacing: text === "✓✓" ? -2 : 0
-                        Accessible.name: line.delivery
+                        Accessible.name: win.trLabel(line.delivery)
                         HoverHandler { id: markHover }
                         Basic.ToolTip.visible: markHover.hovered
                         Basic.ToolTip.delay: 250
                         Basic.ToolTip.text: line.delivery === "Consegnato"
-                            ? "Consegna confermata dal dispositivo del destinatario"
+                            ? win.trLabel("Consegna confermata dal dispositivo del destinatario")
                             : line.delivery === "Confermato dal gruppo"
-                            ? "Confermato dalla stanza Famiglia" : line.delivery
+                            ? win.trLabel("Confermato dalla stanza Famiglia") : win.trLabel(line.delivery)
                     }
                 }
                 TextEdit {
@@ -1015,13 +1165,13 @@ Window {
                     selectByMouse: true
                     persistentSelection: messageMenu.visible
                     selectByKeyboard: true
-                    selectionColor: "#71d9ff"
-                    selectedTextColor: "#102136"
+                    selectionColor: win.tone("accent")
+                    selectedTextColor: win.theme === "Snow" ? "white" : "#102136"
                     id: msg
                     x: 14; y: author.visible ? author.y + author.height + 4 : 9
                     width: parent.width - 28
                     text: line.body; textFormat: TextEdit.PlainText
-                    color: "#f5f8ff"; font.pixelSize: 16
+                    color: line.mine ? "white" : win.messageColor; font.pixelSize: 16
                     wrapMode: TextEdit.Wrap
                 }
                 MouseArea {
@@ -1040,38 +1190,41 @@ Window {
     }
     Text {
         anchors.centerIn: history
+        width: history.width - 36; elide: Text.ElideRight
+        textFormat: Text.PlainText; horizontalAlignment: Text.AlignHCenter
         visible: win.live && history.count === 0 && (!win.session.online || win.canSend)
-        color: "#abbed3"; font.pixelSize: 15
-        text: !win.canSend ? "Accedi per scambiare messaggi"
-              : win.chat === 0 ? "Scrivi il primo messaggio alla famiglia"
-              : "Inizia la conversazione con " + win.names[win.chat]
+        color: win.tone("muted"); font.pixelSize: 15
+        text: !win.canSend ? win.trLabel("Accedi per scambiare messaggi")
+              : win.chat === 0 ? win.trLabel("Scrivi il primo messaggio alla famiglia")
+              : win.trLabel("Inizia la conversazione con ") + win.names[win.chat]
     }
     Rectangle {
         id: composer
         anchors.bottom: parent.bottom; width: win.width; height: 68
-        color: "#142238"
+        color: win.tone("panel")
         Rectangle {
             x: 14; y: 12; height: 44
             width: sendBtn.x - 24
-            radius: 11; color: "#1d2e45"
-            border.color: input.activeFocus ? "#6095bc" : "#344961"
+            radius: 11; color: win.tone("field")
+            border.color: input.activeFocus ? win.tone("focus") : win.tone("border")
             Text {
                 x: 14; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: win.chat ? "Scrivi a " + win.names[win.chat] + "…"
-                      : win.live && !win.canSend ? "Bozza per la famiglia…" : "Scrivi alla famiglia…"
-                visible: !input.text.length; color: "#a6bad2"; font.pixelSize: 15
+                width: parent.width - 28; elide: Text.ElideRight
+                text: win.chat ? win.trLabel("Scrivi a ") + win.names[win.chat] + "…"
+                      : win.live && !win.canSend ? win.trLabel("Bozza per la famiglia…") : win.trLabel("Scrivi alla famiglia…")
+                visible: !input.text.length; color: win.tone("muted"); font.pixelSize: 15
             }
             TextInput {
                 id: input
                 objectName: "input"
                 anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
                 verticalAlignment: TextInput.AlignVCenter
-                font.pixelSize: 16; color: "white"
+                font.pixelSize: 16; color: win.tone("text")
                 selectionColor: "#2269a7"; selectedTextColor: "white"
                 maximumLength: 3000
                 clip: true; selectByMouse: true; activeFocusOnTab: true
-                Accessible.name: "Messaggio per " + win.names[win.chat]
+                Accessible.name: win.trLabel("Messaggio per ") + win.names[win.chat]
                 persistentSelection: draftMenu.visible
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Menu ||
@@ -1086,7 +1239,7 @@ Window {
         }
         Action {
             id: sendBtn
-            label: "Invia"; highlight: true; enabled: win.canSend && input.text.trim().length > 0
+            label: win.trLabel("Invia"); highlight: true; enabled: win.canSend && input.text.trim().length > 0
             width: 86; height: 44; y: 12
             anchors.right: parent.right; anchors.rightMargin: 14
             onRun: win.send()

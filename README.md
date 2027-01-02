@@ -4,43 +4,54 @@
 
 <h1 align="center">Nivalis</h1>
 <p align="center"><strong>Open Source Messenger &amp; Family Locator</strong></p>
-<p align="center">GNU/Linux · Android · Self-hosted · <a href="LICENSE">GPL-3.0-only</a></p>
+<p align="center">GNU/Linux · Android planned · Self-hosted · <a href="LICENSE">GPL-3.0-only</a></p>
 
-Nivalis is a family messenger in development for GNU/Linux and Android. The design places the map above the conversation so family members can check each other’s last shared locations and agree on a meeting point without switching screens.
+Nivalis brings family chat and a shared map into one window. The GNU/Linux client connects to your own [Prosody](https://prosody.im/) XMPP server. You decide who can join the family room.
 
-Each family will run its own [Prosody](https://prosody.im/) XMPP server and decide who can join, where files are stored and how long they are kept.
+**GNU/Linux Alpha 2.1** · `v0.1.0-alpha.2.1` · [Build and install](desktop/BUILDING.md) · [Guida in italiano](LEGGIMI.txt)
 
-## Development status
+This is a source prerelease for testing. Use test accounts, sample messages and public landmarks. Android is planned.
 
-**GNU/Linux · 0.0.1-dev** · [Build and test the desktop client](desktop/BUILDING.md)
+## Try it on GNU/Linux
 
-The Qt 6 desktop client supports direct messages and a members-only family chat on a self-hosted XMPP server. The development build uses four test accounts. Each account keeps its own SQLite history and drafts. Conversations are grouped by day.
+Install the [build dependencies](desktop/BUILDING.md#requirements) first. From the repository root or the extracted source directory, build the client and run the three test suites. Then launch the demo.
 
-In direct chats, two checks mean the recipient’s client confirmed delivery. In the family chat, one check means the room confirmed the message. Neither indicates who has read it.
+```sh
+bash ./prepara.sh
+bash ./avvia-alpha.sh demo
+```
 
-On the [OpenStreetMap](https://www.openstreetmap.org/about) map, you can mark the PC’s location by hand or search for a place with Photon. You can rename the marker, use a temporary location or associate a point with a Wi-Fi profile. With NetworkManager, reconnecting to that profile restores the saved point. For mobile hotspots, choose “Solo per ora” to keep the location temporary.
+The demo uses simulated contacts and needs no XMPP account. The map can still request tiles online.
 
-In Lab 05, the PC’s position stays local until you confirm “Condividi punto” in the family room. Each shared marker shows the latest update time. When markers overlap, Nivalis separates the labels and draws a line from each one to its location. The offline demo uses simulated contacts.
+For a real session, run `bash ./avvia-alpha.sh` and enter an existing account, your XMPP domain and the other family members’ usernames. Set up a members-only room on the server before sharing a location. See the [two-client test](desktop/BUILDING.md#live-test) for details.
 
-The desktop client repeats the selected point every minute while sharing is active. It cannot track movement. “Interrompi” stops sharing. If the connection drops, other Nivalis clients remove stale points after about two and a half minutes.
+## What you can test
 
-Android development is planned after the desktop client is working. There is no packaged release yet.
+**Chat.** Switch between the family room and direct conversations. Each account keeps its own SQLite history, drafts and unread counts. In a direct conversation, two checks mean the recipient’s client acknowledged delivery. In the family room, one check means the room echoed the message. Neither confirms that someone read it.
 
-## Planned features
+**Map.** Pick a point on [OpenStreetMap](https://www.openstreetmap.org/about) or search for a place with Photon. Save a point against a NetworkManager Wi-Fi profile to restore it locally when you reconnect. For a mobile hotspot, choose “Solo per ora” so the same network won’t place you at an old address.
 
-- **Messaging** — Desktop notifications and history synchronization across devices.
-- **Location sharing** — Each person can enable continuous sharing on Android and pause it at any time. Updates are designed to slow down when the phone is stationary to save battery.
-- **Photos and documents** — Take a picture, select one from the gallery or attach a document. Photos can be sent in their original quality.
+**Location sharing.** Select “Condividi punto” and confirm to share with the family room. The client sends the selected point and a timestamp every minute. The time shows the latest update of a manual point. The PC does not track movement. When markers overlap, labels move apart and lines connect them to their coordinates.
+
+**Desktop.** Press Ctrl+, to choose Italian or English, preview Midnight, Nordic, Snow and Frozen Forest, or set local aliases and avatars. Notifications, automatic sign-in, password storage in the system keyring, autostart and tray integration are configurable.
+
+With the tray icon enabled and available, closing the window hides Nivalis and keeps sharing active. Use “Interrompi” to stop sharing or “Esci” to quit. Ctrl+Q quits from the main window. Sharing stays off after reconnection until you confirm again. Following an unexpected disconnect, remote points expire after about 150 seconds without updates.
 
 ## Privacy and hosting
 
-**Use test data only.** During testing, Prosody denied a non-member access to the family room while direct messaging remained available. After admission, the new member could see recent messages sent before they joined. Check the room’s history settings before inviting someone.
-
-The desktop client requires TLS for XMPP connections. Messages are readable by the server operator and stored locally in plain text. Anyone using the same Linux account can open the local history. Saved places and Wi-Fi profile identifiers are stored locally in plain text.
+The client requires TLS for XMPP connections. The server operator can read messages. Anyone with access to the same Linux account can open local history. Messages, saved places and Wi-Fi profile identifiers are stored locally in plain text.
 
 The server and everyone in the room can receive your coordinates and the update time, including people who enter while sharing is active. The point update leaves out the PC name, Wi-Fi profile and local address note. Nivalis keeps received points in memory. Other clients and the server may retain copies.
 
+Room access is controlled by the server. In testing, Prosody denied a non-member access to the family room while direct messaging remained available. After admission, the new member could see recent messages sent before they joined. Check room history settings before inviting someone.
+
 The map requests tiles from OpenStreetMap for the visible area. Pressing “Cerca” or Enter in the address search sends the search text to the public Photon service, which also sees the client’s IP address. To keep an address out of search requests, select the point directly on the map.
+
+## Planned work
+
+- Optional automatic sharing and a last known position with its timestamp.
+- An Android client with location updates and a way to pause sharing.
+- Photo and document attachments, plus history synchronization across devices.
 
 ## License
 

@@ -13,6 +13,9 @@ public:
     explicit LocalStore(QObject *parent = nullptr);
     ~LocalStore() override;
     bool open(const QString &path, const QString &settingsFile = {});
+    bool bindContacts(const QStringList &people);
+    Q_INVOKABLE int unread(int thread);
+    Q_INVOKABLE bool markRead(int thread);
     QString automaticName() const { return hostLabel; }
     QString deviceName() const { return localName; }
     Q_INVOKABLE bool saveDeviceName(const QString &name);
@@ -35,6 +38,9 @@ signals:
     void deviceNameChanged();
 
 private:
+    // Row zero represents both the local sender and the shared thread.
+    QList<int> keys{0,1,2,3};
+    bool validThread(int i) const { return i >= 0 && i < keys.size(); }
     const QString hostLabel;
     QString deviceSettings;
     QString localName;

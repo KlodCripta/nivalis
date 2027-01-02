@@ -1,0 +1,138 @@
+NIVALIS   |   GNU/Linux Alpha 2.1   |   0.1.0-alpha.2.1
+Klod Cripta  ·  GPL-3.0-only
+
+Questa è una versione di collaudo, con archivio separato dal Lab 05. Puoi usare gli
+stessi account di prova. Il primo avvio richiede il dominio e, se necessario, l’IP
+del server. Cronologia, luoghi e bozze del Lab restano dov’erano. Nessuno script
+modifica il server o installa pacchetti di sistema.
+
+Correzione nella Alpha 2.1
+
+«Esci» e Ctrl+Q terminano esplicitamente l’app dopo il salvataggio della bozza.
+Se il salvataggio di una bozza non vuota fallisce, la finestra resta accessibile.
+Con l’icona attiva la X continua a nascondere la finestra.
+
+Aggiornamento dalle Alpha 1 e 2
+
+Questa versione usa gli stessi profili, dati e impostazioni delle Alpha 1 e 2.
+Prima di aggiornare chiudi ogni profilo con Esci dal menu dell’icona
+oppure con la X se l’icona non è attiva.
+Per conservare una copia dei dati salva separatamente le cartelle del punto 5.
+
+Dalla cartella che contiene questo file puoi eseguire
+
+    bash ./aggiorna.sh
+
+Lo script usa pgrep, compila ed esegue i test. Se passano, crea un backup dei
+file della precedente installazione in ~/.local/state/nivalis-backups (oppure
+in XDG_STATE_HOME) e installa la nuova versione in ~/.local. Non usa sudo.
+Per tornare alla versione precedente chiudi l’app e ricopia il contenuto della
+cartella di backup indicata nel terminale in ~/.local, mantenendo le sottocartelle.
+Il backup contiene solo programma, icona, voce del menu e licenza. Per collaudare
+senza installare, segui invece i punti 1 e 2.
+
+1. Preparazione
+
+Apri un terminale nella cartella che contiene questo file. Esegui un comando per
+volta. Per compilare e lanciare i tre gruppi di test usa
+
+    bash ./prepara.sh
+
+Richiede CMake, Ninja, pkg-config, compilatore C++20, Qt 6.5+ con Widgets,
+Quick, Location, Positioning, DBus, SQL, SQLite e Test, oltre a QXmppQt6 1.10+.
+I dettagli sono in desktop/BUILDING.md. Per le password servono secret-tool e
+un portachiavi compatibile con Secret Service. Puoi usare l’accesso manuale.
+Il collaudo automatico usa database temporanei. Non contatta il server di famiglia.
+
+2. Avvio
+
+    bash ./avvia-alpha.sh
+
+Scegli un profilo o la demo. Per creare un profilo locale inserisci il nome
+utente senza @dominio e il dominio XMPP. Se il server è in LAN puoi indicare
+l’IP separatamente. La connessione usa TLS sulla porta 5222. Elenca tutti gli
+altri nomi dello stesso dominio, separati da virgole. Il client mostra i messaggi
+e i punti dei nomi elencati. I permessi della stanza dipendono da Prosody.
+La rubrica locale non limita chi può ricevere la posizione nella stanza.
+
+Per aprire direttamente la prima finestra di prova usa
+
+    bash ./avvia-alpha.sh test1
+
+In un altro terminale, dalla stessa cartella, puoi aprire la seconda
+
+    bash ./avvia-alpha.sh test2
+
+Per test1, test2, test3 e test4 l’elenco iniziale è già compilato. Al primo
+utilizzo verifica dominio e IP. Per ogni profilo puoi tenere aperta una finestra.
+Con "bash ./avvia-alpha.sh profili" torni alla scelta. Con "bash ./avvia-alpha.sh demo"
+apri la simulazione locale. La mappa può comunque scaricare le tessere.
+
+3. Impostazioni
+
+Apri l’ingranaggio oppure premi Ctrl+virgola. In Aspetto scegli Midnight,
+Nordic, Snow o Frozen Forest. La finestra principale mostra l’anteprima.
+Annulla ripristina il tema precedente, Salva lo conferma per il profilo.
+Seleziona una persona per cambiare il nome e scegliere un
+avatar PNG o JPEG. Il client salva una miniatura locale. Le finestre native
+seguono lo stile del desktop. La lingua è comune ai profili. Il tema, le
+notifiche e gli avatar sono specifici del profilo.
+
+In Account puoi salvare la password nel portachiavi. Attiva l’opzione e salva,
+poi inserisci la password al prossimo accesso riuscito. L’accesso automatico
+è separato. Per revocarlo disattivalo nelle impostazioni. Per rimuovere la
+credenziale usa “Elimina password dal portachiavi”. Chiudere la sessione
+interrompe la riconnessione corrente. Dopo una caduta di rete il client riprova
+con pause da 2 a 60 secondi. Una password rifiutata richiede il tuo intervento.
+
+Ctrl+Tab e Ctrl+Maiusc+Tab cambiano scheda. Puoi anche scorrere con la rotella.
+Il pallino pieno accanto a un contatto indica la presenza rilevata in Famiglia.
+Un contorno vuoto indica che non ne risulta la presenza nella stanza. La chat
+privata è indipendente. Le due spunte indicano consegna al dispositivo.
+Il contatore delle schede è locale. Le notifiche nascondono il testo.
+
+In Posizione PC puoi rinominare il computer, cercare un luogo o usare la mappa.
+Per un hotspot scegli “Solo per ora”. Solo il pulsante “Condividi punto” con
+conferma invia il punto a Famiglia. Ogni partecipante presente o che entra
+successivamente può riceverlo. La conferma va ripetuta dopo la riconnessione.
+Per interrompere usa “Interrompi”. Ridurre a icona mantiene attiva la sessione.
+Con l’icona attiva nell’area di sistema, la X nasconde la finestra e la
+condivisione prosegue. Dal menu dell’icona puoi interrompere la condivisione,
+riaprire la finestra o uscire. Senza l’icona la X termina il programma.
+Ctrl+Q chiude anche con l’icona attiva. In assenza del punto, “Scegli un punto”
+apre la finestra di posizione. La scelta non avvia la condivisione.
+I punti remoti scadono dopo circa 150 secondi in
+assenza di aggiornamenti. L’ora indica l’ultimo invio di un punto manuale.
+
+4. Menu applicazioni facoltativo
+
+Dopo il collaudo, sempre nella cartella principale, puoi installare per il
+solo utente il binario nivalis-alpha, l’icona, la licenza e la voce di menu.
+
+    cmake --install desktop/build --prefix "$HOME/.local"
+
+Il menu offre anche la scelta del profilo e la demo. Per l’avvio automatico
+apri prima la versione installata e attiva l’opzione in Generale. Verrà usato
+il percorso del programma corrente. Per spostarlo disattiva e riattiva l’opzione.
+Per rimuovere l’installazione disattiva prima l’avvio automatico e consulta
+desktop/build/install_manifest.txt. I dati dei profili sono separati.
+
+5. Dati e limiti
+
+Usa account e posizioni di prova. I messaggi sono leggibili dal server.
+I dati locali sono in chiaro nelle cartelle standard di NivalisAlpha, di solito
+~/.local/share/NivalisAlpha e ~/.config/NivalisAlpha. Non pubblicarle.
+La ricerca esplicita invia la query a Photon. La mappa richiede tessere OSM.
+Le chat caricano l’archivio locale e i messaggi forniti dal server. Il recupero
+di tutta la cronologia MAM, gli allegati e Android sono fuori da questa Alpha.
+La presenza in stanza dipende dai nickname. Verifica gli account sul server.
+
+6. Collaudo consigliato
+
+Con due profili invia un messaggio privato mentre l’altro è su Famiglia. Chiudi
+e riapri la finestra ricevente, poi controlla il contatore e le spunte. Prova
+il tema chiaro e un avatar, riapri lo stesso profilo e verifica il salvataggio.
+Prova la posizione con due punti pubblici coincidenti, quindi interrompi una
+condivisione. Verifica il ripristino dopo una breve disconnessione del PC
+senza spegnere il server. Controlla che la condivisione rimanga disattivata.
+Prova portachiavi, area di sistema, notifiche e avvio automatico sul desktop reale.

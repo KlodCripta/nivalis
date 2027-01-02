@@ -10,6 +10,7 @@
 class ChatSession final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QStringList present READ present NOTIFY familyChanged)
     Q_PROPERTY(bool sharing READ sharing NOTIFY sharingChanged)
     Q_PROPERTY(QVariantMap points READ points NOTIFY pointsChanged)
     Q_PROPERTY(QString shareError READ shareError NOTIFY sharingChanged)
@@ -30,7 +31,9 @@ public:
     bool online() const { return connected; }
     bool inFamily() const { return connected && joined; }
     QString familyStatus() const { return roomNotice; }
-    bool busy() const { return connecting; }
+    QStringList present() const { return inFamily() ? occupants : QStringList{}; }
+    bool busy() const { return connecting || retry.isActive(); }
+    void setReconnect(bool enabled);
     QString status() const { return notice; }
     QString address() const { return jid(0); }
     Q_INVOKABLE void login(const QString &password);
@@ -50,7 +53,13 @@ private:
     const QStringList users;
     const QString domain, host;
     QXmppClient client;
-    QTimer timeout, joinTimer, heartbeat, expiry;
+    QTimer timeout, joinTimer, heartbeat, expiry, retry;
+    QStringList occupants;
+    QString credential;
+    bool reconnect = true;
+    int delay = 2;
+    void attempt();
+    void failed(const QString &label, bool permanent = false);
     std::optional<RoomPoint> localPoint;
     QString pointError;
     QVariantMap remote;

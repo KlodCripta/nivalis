@@ -4,6 +4,9 @@
 #include <QSslError>
 #include <QUuid>
 #include <QXmppConfiguration.h>
+#if __has_include(<QXmppAuthenticationError.h>)
+#include <QXmppAuthenticationError.h>
+#endif
 #include <QXmppLogger.h>
 #include <QXmppMessage.h>
 #include <QXmppTask.h>
@@ -48,27 +51,35 @@ ChatSession::ChatSession(LocalStore &s, QStringList names, QString server, QStri
         familyState(false, "Tempo scaduto. Riconnettiti");
     });
     connect(&client, &QXmppClient::presenceReceived, this, &ChatSession::presence);
+    retry.setSingleShot(true);
+    connect(&retry, &QTimer::timeout, this, &ChatSession::attempt);
     timeout.setSingleShot(true);
     connect(&timeout, &QTimer::timeout, this, [this] {
-        update(false, false, "Tempo scaduto");
+        failed("Tempo scaduto");
         client.disconnectFromServer();
     });
     connect(&client, &QXmppClient::connected, this, [this] {
         if (!connecting) { client.disconnectFromServer(); return; }
+        delay = 2;
         update(true, false, "Connesso");
         joinFamily();
     });
     connect(&client, &QXmppClient::disconnected, this, [this] {
-        if (connected || connecting) update(false, false, "Disconnesso");
+        if (connected || connecting) failed("Disconnesso");
     });
     connect(&client, &QXmppClient::sslErrors, this, [this](const QList<QSslError> &) {
-        update(false, false, "Certificato rifiutato");
+        failed("Certificato rifiutato", true);
     });
     connect(&client, &QXmppClient::errorOccurred, this, [this](const QXmppError &e) {
         if (!connected && !connecting) return;
         const auto info = e.description.toLower();
-        const bool auth = info.contains("auth") || info.contains("sasl") || info.contains("password");
-        update(false, false, auth ? "Accesso rifiutato" : "Errore di connessione");
+        bool auth = info.contains("auth") || info.contains("sasl") || info.contains("password");
+#if __has_include(<QXmppAuthenticationError.h>)
+        auth |= e.holdsType<QXmpp::AuthenticationError>();
+#endif
+        const bool conflict = info.contains("conflict");
+        failed(auth ? "Accesso rifiutato" : conflict ? "Conflitto di sessione" :
+               "Errore di connessione", auth || conflict);
         client.disconnectFromServer();
     });
     connect(&client, &QXmppClient::messageReceived, this, &ChatSession::receive);
@@ -92,10 +103,38 @@ void ChatSession::update(bool live, bool working, const QString &label)
 
 void ChatSession::login(const QString &password)
 {
-    if (connecting || connected || password.isEmpty()) return;
+    if (busy() || connected || password.isEmpty()) return;
+    credential = password;
+    delay = 2;
+    attempt();
+}
+
+void ChatSession::setReconnect(bool enabled)
+{
+    reconnect = enabled;
+    if (!enabled && retry.isActive()) logout();
+}
+
+void ChatSession::failed(const QString &label, bool permanent)
+{
+    if (permanent || !reconnect || credential.isEmpty()) {
+        retry.stop();
+        credential.clear();
+        client.configuration().setPassword({});
+        update(false, false, label);
+        return;
+    }
+    retry.start(delay * 1000);
+    delay = qMin(60, delay * 2);
+    update(false, false, "Riconnessione…");
+}
+
+void ChatSession::attempt()
+{
+    if (credential.isEmpty()) return;
     if (client.state() != QXmppClient::DisconnectedState) {
         client.disconnectFromServer();
-        update(false, false, "Riprova tra poco");
+        failed("Riprova tra poco");
         return;
     }
     QXmppConfiguration cfg;
@@ -103,7 +142,7 @@ void ChatSession::login(const QString &password)
     cfg.setHost(host);
     cfg.setPort(5222);
     cfg.setResource("Nivalis-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
-    cfg.setPassword(password);
+    cfg.setPassword(credential);
     cfg.setStreamSecurityMode(QXmppConfiguration::TLSRequired);
     cfg.setIgnoreSslErrors(false);
     cfg.setAutoReconnectionEnabled(false);
@@ -115,6 +154,8 @@ void ChatSession::login(const QString &password)
 
 void ChatSession::logout()
 {
+    credential.clear();
+    retry.stop();
     update(false, false, "Disconnesso");
     client.disconnectFromServer();
     client.configuration().setPassword({});
@@ -196,6 +237,7 @@ void ChatSession::familyState(bool ready, const QString &label)
     joinTimer.stop();
     joined = ready;
     if (!ready) {
+        occupants.clear();
         member = false;
         heartbeat.stop();
         expiry.stop();
@@ -273,7 +315,7 @@ void ChatSession::receiveFamily(const QXmppMessage &msg)
     }
     if (msg.type() != QXmppMessage::GroupChat || msg.body().trimmed().isEmpty()
         || msg.body().size() > 3000) return;
-    // Lab profiles use the four known nicknames. Prosody decides who may enter.
+    // The local contact list filters displayed nicknames. Prosody enforces membership.
     const int sender = users.indexOf(msg.from().section('/', 1));
     if (sender < 0) return;
     if (sender == 0) {
@@ -344,6 +386,12 @@ void ChatSession::readPoint(const QXmppPresence &p, const QString &nick)
     const bool allowed = sender.affiliated
                       && (sender.bareJid.isEmpty() || sender.bareJid == nick + "@" + domain);
     const auto now = QDateTime::currentMSecsSinceEpoch();
+    const bool presentNow = allowed && p.type() == QXmppPresence::Available;
+    if (occupants.contains(nick) != presentNow) {
+        if (presentNow) occupants.append(nick);
+        else occupants.removeAll(nick);
+        if (inFamily()) emit familyChanged();
+    }
     const auto point = allowed && p.type() == QXmppPresence::Available
                      ? RoomPoint::fromPresence(p, now) : std::nullopt;
     if (point) {
